@@ -46,7 +46,8 @@ object VpnAutoSwitch {
      * - 꺼져 있으면(OFF) 아무것도 하지 않습니다.
      * - 연결 중인데 [STUCK_MS] 넘게 그대로면 다른 서버로 갈아탑니다(첫 연결이 안 되는 서버 회피).
      * - 연결됨이면 [COOLDOWN_MS] 가 지난 뒤 [VpnGate.shouldSwitchTo] 규칙(실측 속도 포함)을 따릅니다.
-     * - 끊겼으면 [RETRY_MS] 뒤 같은 서버로 다시 붙습니다(없어졌거나 블랙리스트면 가장 좋은 서버로).
+     * - 끊겼으면 [RETRY_MS] 뒤 **방금 끊긴 서버를 빼고** 다음으로 빠른 해외 서버로 붙습니다
+     *   (v1.0.3: 같은 서버만 반복해서 잡히던 문제 수정. 다른 서버가 없을 때만 같은 서버로).
      */
     fun decide(input: Input): VpnGate.Server? {
         val usable = candidates(input.servers)
@@ -73,10 +74,12 @@ object VpnAutoSwitch {
             VpnPhase.DISCONNECTED, VpnPhase.ERROR -> {
                 if (input.sinceChangeMs < RETRY_MS) null
                 else {
-                    val same = input.current?.let { current ->
-                        usable.firstOrNull { it.ip == current.ip }
-                    }
-                    same ?: VpnGate.fastest(usable)
+                    // v1.0.3: 방금 끊긴 서버를 또 고르면 같은 서버만 계속 잡힙니다.
+                    // 지금 서버와 한동안 뺄 서버(blocked)를 빼고 **다음 빠른 서버**를 고릅니다.
+                    val fresh = usable.filter { it.ip != input.current?.ip && it.ip !in input.blocked }
+                    VpnGate.fastest(fresh)
+                        ?: VpnGate.fastest(usable.filter { it.ip !in input.blocked })
+                        ?: VpnGate.fastest(usable)
                 }
             }
         }

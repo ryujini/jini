@@ -309,10 +309,19 @@ fun SettingsScreen(
                 }
             }
 
+            // v1.0.3: 메모만의 테마 고르기는 주석으로 막았습니다.
+            // 통합 앱에서는 홈·설정의 '화면 테마' 하나가 모든 프로그램을 바꿉니다.
+            // (단독 앱으로 분리할 때 아래 세 줄을 그대로 살리면 됩니다.)
+            // SettingsCard(title = "테마") {
+            //     ThemeOption(ThemeMode.LIGHT, state.theme, "기본", "밝은 미색 바탕", onTheme)
+            //     ThemeOption(ThemeMode.DARK, state.theme, "다크", "어두운 화면", onTheme)
+            //     ThemeOption(ThemeMode.PAPER, state.theme, "종이", "따뜻한 크림색 종이와 옅은 줄", onTheme)
+            // }
             SettingsCard(title = "테마") {
-                ThemeOption(ThemeMode.LIGHT, state.theme, "기본", "밝은 미색 바탕", onTheme)
-                ThemeOption(ThemeMode.DARK, state.theme, "다크", "어두운 화면", onTheme)
-                ThemeOption(ThemeMode.PAPER, state.theme, "종이", "따뜻한 크림색 종이와 옅은 줄", onTheme)
+                Text(
+                    "화면 테마는 통합 앱 홈·설정의 '화면 테마'에서 한 번에 바꿉니다.",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
 
             SettingsCard(title = "최신 버전") {

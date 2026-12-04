@@ -161,7 +161,21 @@ object Skin {
 
     // ------------------------------------------------------------- theme
 
-    fun dark(context: Context): Boolean = prefs(context).getBoolean(KEY_DARK, false)
+    /**
+     * v1.0.3: 브라우저에서 따로 고른 적이 없으면 통합 앱 홈·설정의 테마를 따릅니다.
+     * (브라우저 설정에서 직접 고른 뒤에는 그 값을 그대로 씁니다.)
+     */
+    fun dark(context: Context): Boolean {
+        val prefs = prefs(context)
+        if (prefs.contains(KEY_DARK)) return prefs.getBoolean(KEY_DARK, false)
+        val systemDark = (context.resources.configuration.uiMode and
+            android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        return com.jinisoft.jini.core.ui.JiniAppearance.isDark(
+            com.jinisoft.jini.core.ui.JiniAppearance.mode(context),
+            systemDark
+        )
+    }
 
     fun setDark(context: Context, on: Boolean) {
         prefs(context).edit().putBoolean(KEY_DARK, on).apply()

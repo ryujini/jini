@@ -50,13 +50,16 @@ import com.jinisoft.jini.core.crashlog.JiniCrashLogging
 import com.jinisoft.jini.core.resources.JiniResources
 import com.jinisoft.jini.core.resources.ResourcePhase
 import com.jinisoft.jini.core.resources.ResourceStatus
+import com.jinisoft.jini.core.ui.JiniAppearance
 import com.jinisoft.jini.core.ui.JiniBanner
 import com.jinisoft.jini.core.ui.JiniCard
 import com.jinisoft.jini.core.ui.JiniPill
 import com.jinisoft.jini.core.ui.JiniSectionTitle
 import com.jinisoft.jini.core.ui.JiniSettingRow
 import com.jinisoft.jini.core.ui.JiniTheme
+import com.jinisoft.jini.core.ui.JiniThemeSwitcher
 import com.jinisoft.jini.core.ui.PillTone
+import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 import kotlinx.coroutines.launch
 
 /** 설정: 리소스 상태 · 자동 업데이트 확인 · 에러 로그 · 앱 정보. */
@@ -65,6 +68,10 @@ class SettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val dark = rememberJiniDarkTheme()
+            androidx.compose.runtime.SideEffect {
+                JiniAppearance.applySystemBars(this, dark)
+            }
             JiniTheme {
                 SettingsScreen(
                     onBack = { finish() },
@@ -115,6 +122,22 @@ private fun SettingsScreen(
                 }
                 Spacer(Modifier.width(6.dp))
                 Text("설정", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+            }
+        }
+
+        item { JiniSectionTitle("화면", "모든 프로그램에 함께 적용") }
+        item {
+            JiniCard {
+                Column {
+                    Text(
+                        "홈과 여덟 프로그램이 같은 바탕·표면·강조 색을 씁니다. " +
+                            "예전 각 프로그램의 개별 테마는 지워 버리지 않고 주석으로 막아 두었습니다.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    JiniThemeSwitcher()
+                }
             }
         }
 

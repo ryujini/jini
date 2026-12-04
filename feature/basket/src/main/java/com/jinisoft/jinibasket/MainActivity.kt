@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
+import com.jinisoft.jini.core.ui.JiniTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.Modifier
@@ -22,14 +23,21 @@ class MainActivity : ComponentActivity() {
         // 게임 중 화면이 꺼지지 않게 합니다.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Color(0xFF4CF0D4),
-                    background = Color(0xFF080D24),
-                    surface = Color(0xFF101940)
-                )
-            ) {
-                Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF080D24)) {
+            // v1.0.3: 바구니만의 우주빛 테마는 주석으로 막고, 통합 앱의 공통 테마를 씁니다.
+            // (게임 화면의 판·과일 그림은 게임 그림이라 그대로 두고, 바탕·표면 톤만 맞춥니다.)
+            // MaterialTheme(
+            //     colorScheme = darkColorScheme(
+            //         primary = Color(0xFF4CF0D4),
+            //         background = Color(0xFF080D24),
+            //         surface = Color(0xFF101940)
+            //     )
+            // ) {
+            //     Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF080D24)) {
+            //         JiniBasketApp()
+            //     }
+            // }
+            JiniTheme {
+                Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
                     JiniBasketApp()
                 }
             }

@@ -61,6 +61,8 @@ dependencies {
     implementation("com.google.mlkit:translate:17.0.3")
     implementation("com.google.mlkit:language-id:17.0.6")
 
+    testImplementation("junit:junit:4.13.2")
+
     // 앱 안에서 도는 OpenVPN 3 엔진(VPNGate 구형 암호 협상 패치판, local-maven).
     implementation("io.github.tim06:openvpn:1.1.3-jini.1")
 }

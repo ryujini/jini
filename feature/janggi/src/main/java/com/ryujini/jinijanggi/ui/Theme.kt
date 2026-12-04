@@ -14,6 +14,8 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.core.ui.JiniTheme
+import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 
 /**
  * 화면 테마(배경·표면·글자색). 대국 중 설정에서 즉시 바꿀 수 있고, 고른 값은 저장됩니다.
@@ -271,16 +273,27 @@ private val AppTypography = Typography(
     )
 )
 
+/**
+ * v1.0.3: 장기만의 세 테마(다크·일반·클래식)는 **주석으로 막아** 두고, 통합 앱에서는
+ * 홈·설정에서 고른 공통 테마를 따릅니다.
+ *
+ * 장기판·기물은 색을 직접 그리므로(`Ink`), 통합 테마의 밝기(라이트/다크)에 맞춰
+ * 다크/일반 팔레트만 골라 씁니다. 단독 앱으로 분리할 때 아래 주석을 풀면 예전 모습으로 돌아옵니다.
+ */
 @Composable
 fun JiniJanggiTheme(
-    mode: AppThemeMode = AppThemeMode.DEFAULT,
+    @Suppress("UNUSED_PARAMETER") mode: AppThemeMode = AppThemeMode.DEFAULT,
     content: @Composable () -> Unit
 ) {
     // 자식 화면들이 그리는 동안 이 값만 보면 되도록, 그리기 전에 지금 테마를 세웁니다.
-    if (AppPalette.mode != mode) AppPalette.mode = mode
-    MaterialTheme(
-        colorScheme = mode.palette.scheme(),
-        typography = AppTypography,
-        content = content
-    )
+    // if (AppPalette.mode != mode) AppPalette.mode = mode
+    // MaterialTheme(
+    //     colorScheme = mode.palette.scheme(),
+    //     typography = AppTypography,
+    //     content = content
+    // )
+    val dark = rememberJiniDarkTheme()
+    val mapped = if (dark) AppThemeMode.DARK else AppThemeMode.LIGHT
+    if (AppPalette.mode != mapped) AppPalette.mode = mapped
+    JiniTheme(content = content)
 }

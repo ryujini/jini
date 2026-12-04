@@ -12,9 +12,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,13 +44,16 @@ import com.jinisoft.jini.core.resources.JiniResources
 import com.jinisoft.jini.core.resources.OverallProgress
 import com.jinisoft.jini.core.resources.ResourcePhase
 import com.jinisoft.jini.core.resources.ResourceStatus
+import com.jinisoft.jini.core.ui.JiniAppearance
 import com.jinisoft.jini.core.ui.JiniBanner
 import com.jinisoft.jini.core.ui.JiniCard
 import com.jinisoft.jini.core.ui.JiniFeatureCard
 import com.jinisoft.jini.core.ui.JiniPill
 import com.jinisoft.jini.core.ui.JiniSectionTitle
 import com.jinisoft.jini.core.ui.JiniTheme
+import com.jinisoft.jini.core.ui.JiniThemeSwitcher
 import com.jinisoft.jini.core.ui.PillTone
+import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 
 /** 통합 홈: 지니 프로그램 여덟 개를 한눈에 보고 바로 엽니다. */
 class MainActivity : ComponentActivity() {
@@ -56,6 +61,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val dark = rememberJiniDarkTheme()
+            androidx.compose.runtime.SideEffect {
+                JiniAppearance.applySystemBars(this, dark)
+            }
             JiniTheme {
                 HomeScreen(
                     registryFeatures = JiniFeatureCatalog.registry.features,
@@ -97,7 +106,16 @@ fun HomeScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item { Header(onOpenSettings) }
-            item { Spacer(Modifier.height(4.dp)) }
+            item { Spacer(Modifier.height(2.dp)) }
+            item {
+                JiniCard {
+                    Column {
+                        JiniSectionTitle(text = "화면 테마", trailing = "모든 프로그램에 함께 적용")
+                        Spacer(Modifier.height(8.dp))
+                        JiniThemeSwitcher()
+                    }
+                }
+            }
 
             if (manager != null && (overall.running || running || manager.hasPending())) {
                 item {
@@ -128,13 +146,17 @@ fun HomeScreen(
             }
 
             items(registryFeatures.chunked(2)) { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    modifier = Modifier.height(IntrinsicSize.Max),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
                     row.forEach { feature ->
-                        Box(Modifier.weight(1f)) {
+                        Box(Modifier.weight(1f).fillMaxHeight()) {
                             JiniFeatureCard(
                                 feature = feature,
                                 locked = apiLevel < feature.requiredApiLevel,
-                                onClick = { onOpen(feature) }
+                                onClick = { onOpen(feature) },
+                                modifier = Modifier.fillMaxHeight()
                             )
                         }
                     }

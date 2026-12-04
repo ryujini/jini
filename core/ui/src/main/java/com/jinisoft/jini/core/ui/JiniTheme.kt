@@ -89,11 +89,18 @@ private val JiniTypography = Typography(
     labelSmall = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.3.sp)
 )
 
+/**
+ * 통합 테마 (v1.0.3).
+ *
+ * 인자를 주지 않으면 홈·설정에서 고른 테마([JiniAppearance])를 따릅니다. 그래서 예전처럼
+ * `JiniTheme { ... }` 로 감싸기만 하면 여덟 프로그램이 모두 같은 색·표면 톤으로 보입니다.
+ */
 @Composable
 fun JiniTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    mode: JiniThemeMode = rememberJiniThemeMode(),
     content: @Composable () -> Unit
 ) {
+    val darkTheme = JiniAppearance.isDark(mode, isSystemInDarkTheme())
     MaterialTheme(
         colorScheme = if (darkTheme) DarkScheme else LightScheme,
         typography = JiniTypography,

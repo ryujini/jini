@@ -1,6 +1,7 @@
 package com.jinisoft.jiniscraper.ui.theme
 
-import androidx.compose.material3.MaterialTheme
+import com.jinisoft.jini.core.ui.JiniTheme
+import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -151,14 +152,26 @@ private val JiniTypography = Typography(
     labelMedium = TextStyle(fontWeight = FontWeight.Medium, fontSize = 12.sp),
 )
 
+/**
+ * v1.0.3: 스크랩만의 남색/청록 테마는 **주석으로 막아** 두고, 통합 앱에서는 홈·설정에서
+ * 고른 공통 테마를 따릅니다.
+ *
+ * 화면 코드가 `JiniColors.*` 로 읽는 색 묶음(강조 청록 등)은 그대로 두되, 밝기(라이트/다크)만
+ * 통합 테마에 맞춥니다. 단독 앱으로 분리할 때 아래 주석을 풀면 예전 모습으로 돌아옵니다.
+ */
 @Composable
-fun JiniScraperTheme(darkTheme: Boolean = true, content: @Composable () -> Unit) {
-    val palette = if (darkTheme) DarkPalette else LightPalette
+fun JiniScraperTheme(
+    @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = true,
+    content: @Composable () -> Unit,
+) {
+    val dark = rememberJiniDarkTheme()
+    val palette = if (dark) DarkPalette else LightPalette
     CompositionLocalProvider(LocalJiniPalette provides palette) {
-        MaterialTheme(
-            colorScheme = scheme(palette, darkTheme),
-            typography = JiniTypography,
-            content = content,
-        )
+        // MaterialTheme(
+        //     colorScheme = scheme(palette, darkTheme),
+        //     typography = JiniTypography,
+        //     content = content,
+        // )
+        JiniTheme(content = content)
     }
 }

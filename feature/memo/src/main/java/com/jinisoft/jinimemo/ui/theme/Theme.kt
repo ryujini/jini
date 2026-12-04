@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.jinisoft.jini.core.ui.JiniTheme
 import com.jinisoft.jinimemo.settings.ThemeMode
 
 /** 기본 테마(밝은 화면) 색. */
@@ -76,17 +77,25 @@ private val PaperColors = lightColorScheme(
     outlineVariant = Color(0xFFE3D2B4),
 )
 
+/**
+ * v1.0.3: 지니메모만의 테마(밝은 갈색·다크·종이)는 **주석으로 막아** 두고,
+ * 통합 앱에서는 홈·설정에서 고른 공통 테마를 따릅니다.
+ *
+ * 단독 지니메모 앱으로 다시 분리할 때는 아래 주석을 풀고 [JiniTheme] 호출을 지우면
+ * 예전 모습 그대로 돌아옵니다.
+ */
 @Composable
 fun JiniMemoTheme(
-    mode: ThemeMode = ThemeMode.LIGHT,
+    @Suppress("UNUSED_PARAMETER") mode: ThemeMode = ThemeMode.LIGHT,
     content: @Composable () -> Unit,
 ) {
-    val colors = when (mode) {
-        ThemeMode.LIGHT -> LightColors
-        ThemeMode.DARK -> DarkColors
-        ThemeMode.PAPER -> PaperColors
-    }
-    MaterialTheme(colorScheme = colors, content = content)
+    // val colors = when (mode) {
+    //     ThemeMode.LIGHT -> LightColors
+    //     ThemeMode.DARK -> DarkColors
+    //     ThemeMode.PAPER -> PaperColors
+    // }
+    // MaterialTheme(colorScheme = colors, content = content)
+    JiniTheme(content = content)
 }
 
 /** 종이 테마에서 배경 위에 옅은 줄을 그립니다(공책처럼). */

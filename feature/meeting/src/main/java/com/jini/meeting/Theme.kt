@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
+import com.jinisoft.jini.core.ui.JiniTheme
 
 /** 회의실에서 눈이 편한 어두운 화면을 기본으로 씁니다. */
 private val DarkColors = darkColorScheme(
@@ -43,10 +44,15 @@ fun speakerColor(speaker: String): Color {
     return SpeakerColors[((index % SpeakerColors.size) + SpeakerColors.size) % SpeakerColors.size]
 }
 
+/**
+ * v1.0.3: 회의만의 남색 테마는 **주석으로 막아** 두고, 통합 앱에서는 홈·설정에서 고른
+ * 공통 테마를 따릅니다. (단독 앱으로 분리할 때 아래 주석을 풀면 예전 모습으로 돌아옵니다.)
+ */
 @Composable
 fun JiniMeetingTheme(content: @Composable () -> Unit) {
-    MaterialTheme(
-        colorScheme = if (isSystemInDarkTheme()) DarkColors else DarkColors,
-        content = content
-    )
+    // MaterialTheme(
+    //     colorScheme = if (isSystemInDarkTheme()) DarkColors else DarkColors,
+    //     content = content
+    // )
+    JiniTheme(content = content)
 }

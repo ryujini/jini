@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- v1.0.3: 통합 테마의 다크 색(폰이 어두운 화면일 때). -->
+    <color name="ok">#FF7FC8B3</color>
+    <color name="warn">#FFFFB4AB</color>
+    <color name="ink">#FFF2ECE4</color>
+    <color name="muted">#FFB3A99C</color>
+    <color name="accent">#FF7FC8B3</color>
+    <color name="background">#FF12100E</color>
+</resources>

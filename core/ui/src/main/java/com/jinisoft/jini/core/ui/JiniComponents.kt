@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,7 +112,13 @@ fun JiniCard(
     }
 }
 
-/** 홈 화면의 프로그램 카드 하나. */
+/**
+ * 홈 화면의 프로그램 카드 하나 (v1.0.3).
+ *
+ * 2열로 나눠도 제목·설명이 잘리지 않도록 **세로 타일**로 그립니다.
+ * 위: 메달 아이콘 + 오른쪽 위 상태(잠금) 표시, 아래: 이름과 설명을 넉넉한 여백으로.
+ * (예전에는 아이콘·글자·"열기"가 한 줄에 몰려 있어 좁은 2열 카드에서 글자가 1~2글자만 보였습니다.)
+ */
 @Composable
 fun JiniFeatureCard(
     feature: JiniFeatureEntry,
@@ -121,54 +128,75 @@ fun JiniFeatureCard(
     modifier: Modifier = Modifier
 ) {
     val (strong, _) = JiniFeaturePalette.colors(feature.iconKey)
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 176.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surface)
             .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
             .clickable(enabled = !locked) { onClick() }
-            .padding(14.dp)
+            .padding(start = 14.dp, end = 14.dp, top = 14.dp, bottom = 12.dp)
             .semantics {
                 contentDescription = if (locked) {
                     "${feature.displayName}, 이 기기에서는 쓸 수 없습니다"
                 } else {
                     "${feature.displayName} 열기"
                 }
-            },
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        JiniMedallion(feature.displayName, feature.iconKey)
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = feature.displayName,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (locked) {
-                    Spacer(Modifier.width(6.dp))
-                    JiniPill(text = JiniAndroidVersions.label(feature.requiredApiLevel), tone = PillTone.Muted)
-                }
             }
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = subtitleOverride ?: feature.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            JiniMedallion(feature.displayName, feature.iconKey, size = 44)
+            Spacer(Modifier.weight(1f))
+            if (locked) {
+                JiniPill(text = "잠금", tone = PillTone.Muted)
+            } else {
+                // 상태 점: 지금 바로 열 수 있는 프로그램이라는 표시.
+                Box(
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(strong.copy(alpha = 0.75f))
+                )
+            }
         }
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.height(12.dp))
         Text(
-            text = if (locked) "잠김" else "열기",
-            style = MaterialTheme.typography.labelMedium,
-            color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else strong
+            text = feature.displayName,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = subtitleOverride ?: feature.description,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.height(10.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = if (locked) JiniAndroidVersions.label(feature.requiredApiLevel) else "열기",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else strong
+            )
+            if (!locked) {
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "›",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = strong
+                )
+            }
+        }
     }
 }
 

@@ -6711,6 +6711,13 @@ class MainActivity : Activity() {
                     stopVpnWatch()
                     toast("VPN 을 끊었어요")
                 } else {
+                    // v1.0.3: 방금 끊긴(실패한) 서버를 잠시 후보에서 빼, 다시 눌렀을 때
+                    // 같은 서버만 잡히지 않고 다음 빠른 해외 서버로 붙게 합니다.
+                    if (now == VpnPhase.DISCONNECTED || now == VpnPhase.ERROR) {
+                        VpnTunnel.serverIp(this@MainActivity)?.let { ip ->
+                            VpnBlacklist.remember(this@MainActivity, ip)
+                        }
+                    }
                     connectVpnAskingPermission(null)
                 }
             }
@@ -6882,7 +6889,14 @@ class MainActivity : Activity() {
             if (isFinishing || isDestroyed) return@fetch
             // v2.3.3: 한국 IP 로 막힌 사이트를 우회하려는 것이므로 **해외 서버 중 가장 빠른 곳**으로
             // 잡습니다(해외가 없으면 어쩔 수 없이 전체). 방금 느려서 갈아탄 서버는 피합니다.
-            val blocked = VpnBlacklist.blocked(this)
+            // v1.0.3: 끊긴 직후의 수동 재연결이면 직전 서버도 이번 한 번은 빼고 고릅니다.
+            val phaseNow = VpnTunnel.phase(this)
+            val previous = if (phaseNow == VpnPhase.DISCONNECTED || phaseNow == VpnPhase.ERROR) {
+                VpnTunnel.serverIp(this)
+            } else {
+                null
+            }
+            val blocked = VpnBlacklist.blocked(this) + listOfNotNull(previous)
             val pool = VpnAutoSwitch.candidates(servers.orEmpty())
             val best = pool.filter { it.ip !in blocked }.sortedWith(
                 compareByDescending<VpnGate.Server> { VpnGate.rankScore(it) }

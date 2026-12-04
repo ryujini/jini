@@ -7,9 +7,11 @@
     <color name="line">#2E3444</color>
     <color name="text">#F3F4F8</color>
     <color name="text_dim">#99A1B3</color>
-    <color name="accent">#A855F7</color>
+    <!-- v1.0.3: 통합 앱 공통 강조색(지니 민트). 예전 값: #A855F7 -->
+    <color name="accent">#1F6F5C</color>
     <color name="accent2">#EC4899</color>
-    <color name="accent_soft">#2A1F3D</color>
+    <!-- v1.0.3: 공통 강조색의 옅은 바탕. 예전 값: #2A1F3D -->
+    <color name="accent_soft">#1B2E29</color>
     <color name="ok">#34D399</color>
     <color name="mask">#FF2D95</color>
     <color name="photo_bg">#0A0B0F</color>
