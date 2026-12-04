@@ -70,8 +70,9 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
 
-    implementation(platform("com.google.firebase:firebase-bom:33.1.2"))
-    implementation("com.google.firebase:firebase-auth")
+    // 통합 앱에는 google-services.json 이 없어 Firebase 를 초기화하지 않습니다.
+    // (예전에는 firebase-auth 로 로그인 상태를 봤는데, 앱을 켜는 순간
+    //  "Default FirebaseApp is not initialized" 로 튕겼습니다. 지금은 Firebase 를 쓰지 않습니다.)
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
