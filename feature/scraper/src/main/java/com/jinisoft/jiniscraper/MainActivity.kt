@@ -46,6 +46,7 @@ import com.jinisoft.jiniscraper.ui.LinkViewerScreen
 import com.jinisoft.jiniscraper.ui.SettingsScreen
 import com.jinisoft.jiniscraper.ui.theme.DarkPalette
 import com.jinisoft.jiniscraper.ui.theme.JiniScraperTheme
+import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 import com.jinisoft.jiniscraper.ui.theme.LightPalette
 import com.jinisoft.jiniscraper.update.InstallOutcome
 import com.jinisoft.jiniscraper.update.UpdateBus
@@ -75,19 +76,18 @@ class MainActivity : ComponentActivity() {
             val context = LocalContext.current
             val store = remember { SettingsStore(context) }
             var themeMode by rememberSaveable { mutableStateOf(store.themeMode()) }
-            val dark = themeMode == ThemeMode.DARK
+            // v1.0.3: 스크랩만의 테마 설정 대신 통합 앱에서 고른 테마를 따릅니다.
+            val dark = rememberJiniDarkTheme()
 
             LaunchedEffect(dark) {
-                WindowCompat.getInsetsController(window, window.decorView).apply {
-                    isAppearanceLightStatusBars = !dark
-                    isAppearanceLightNavigationBars = !dark
-                }
-                val barColor = android.graphics.Color.parseColor(if (dark) "#070D14" else "#F4F8FA")
-                @Suppress("DEPRECATION")
-                window.statusBarColor = barColor
-                @Suppress("DEPRECATION")
-                window.navigationBarColor = barColor
-                window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(barColor))
+                // v1.0.3: 상태바·내비게이션 바도 통합 테마 색으로 맞춥니다.
+                // (예전: #070D14 / #F4F8FA 로 스크랩만의 색을 직접 칠했습니다.)
+                com.jinisoft.jini.core.ui.JiniAppearance.applySystemBars(this@MainActivity, dark)
+                window.setBackgroundDrawable(
+                    android.graphics.drawable.ColorDrawable(
+                        android.graphics.Color.parseColor(if (dark) "#12100E" else "#FBF7F2")
+                    )
+                )
             }
 
             JiniScraperTheme(darkTheme = dark) {

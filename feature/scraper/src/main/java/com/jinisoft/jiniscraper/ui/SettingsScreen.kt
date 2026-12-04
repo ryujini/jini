@@ -111,19 +111,31 @@ fun SettingsScreen(
             }
         }
 
+        // v1.0.3: 스크랩만의 테마 고르기는 주석으로 막았습니다.
+        // 통합 앱에서는 홈·설정의 '화면 테마' 하나가 모든 프로그램을 바꿉니다.
+        // (단독 앱으로 분리할 때 아래 블록을 그대로 살리면 됩니다.)
+        // item {
+        //     SectionCard(title = "화면 테마") {
+        //         SegmentedRow(
+        //             options = listOf(
+        //                 ThemeMode.LIGHT to "기본(라이트)",
+        //                 ThemeMode.DARK to "다크",
+        //             ),
+        //             selected = themeMode,
+        //             onSelect = onThemeChange,
+        //         )
+        //         Spacer(Modifier.height(8.dp))
+        //         Text(
+        //             text = "고르는 즉시 화면에 반영되고 기기에 저장됩니다.",
+        //             style = MaterialTheme.typography.bodySmall,
+        //             color = JiniColors.Muted,
+        //         )
+        //     }
+        // }
         item {
             SectionCard(title = "화면 테마") {
-                SegmentedRow(
-                    options = listOf(
-                        ThemeMode.LIGHT to "기본(라이트)",
-                        ThemeMode.DARK to "다크",
-                    ),
-                    selected = themeMode,
-                    onSelect = onThemeChange,
-                )
-                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "고르는 즉시 화면에 반영되고 기기에 저장됩니다.",
+                    text = "화면 테마는 통합 앱 홈·설정의 '화면 테마'에서 한 번에 바꿉니다.",
                     style = MaterialTheme.typography.bodySmall,
                     color = JiniColors.Muted,
                 )
