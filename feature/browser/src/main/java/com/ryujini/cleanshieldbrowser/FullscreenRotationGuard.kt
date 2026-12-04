@@ -47,6 +47,15 @@ class FullscreenRotationGuard {
         settling = false
     }
 
+    /**
+     * v1.0.2: 켜져 있는지는 그대로 두고, 이번 전체화면에서 본 방향 기억만 처음으로 되돌립니다.
+     * 작은 창(PiP)에 다녀오거나 세로 전환 확인이 필요 없어진 순간에 씁니다.
+     */
+    fun reset() {
+        sawLandscape = false
+        settling = false
+    }
+
     val isActive: Boolean
         get() = active
 
@@ -84,6 +93,9 @@ class FullscreenRotationGuard {
     companion object {
         /** v2.2.2 (요구사항 4): 세로가 된 뒤 이만큼 그대로여야 돌아갑니다(0.5초 → 1.0초). */
         const val CONFIRM_DELAY_MS = 1000L
+
+        /** v1.0.2: 작은 창 진입을 청한 뒤, 콜백이 오지 않아도 이만큼은 자동 전체화면 해제를 막습니다. */
+        const val PIP_ENTER_GUARD_MS = 3000L
 
         /** v2.2.2 (요구사항 4): 누워 있는 가로 (오른쪽으로 눕힘 60~120, 왼쪽으로 눕힘 240~300). */
         fun isLandscape(degrees: Int): Boolean {

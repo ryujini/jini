@@ -359,6 +359,9 @@ class MainActivity : Activity() {
     /** 앱이 화면에 떠 있는 동안에만 영상 바를 살핍니다 (배터리). */
     private var appResumed = false
 
+    /** v1.0.2: 홈·다른 앱으로 나가려는 순간인지 (onUserLeaveHint ~ onResume). */
+    private var userLeaving = false
+
     /** ⬇ 영상 다운로드 창 (v2.1.8: 📁 다운로드 목록 열기 때 함께 닫습니다). */
     private var videoSheetDialog: AlertDialog? = null
 
@@ -680,6 +683,7 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         appResumed = true
+        userLeaving = false
         // v2.2.2 (요구사항 5): 앱이 화면에 있는 동안 방향을 지켜봅니다.
         // (웹 화면에서 세로 → 가로로 돌리면 재생 중인 영상을 전체화면에 넣습니다)
         if (fullscreenHolder == null) rotateToFullscreenGuard.start()
@@ -2827,13 +2831,43 @@ class MainActivity : Activity() {
     private var cinemaSavedDecorBg: android.graphics.drawable.Drawable? = null
     private var cinemaSavedCutout: Int? = null
 
-    /** 세로가 된 뒤 1.0초가 지나도 그대로인지 마지막으로 확인하는 일. */
+    /**
+     * 세로가 된 뒤 1.0초가 지나도 그대로인지 마지막으로 확인하는 일.
+     *
+     * v1.0.2 (사용자 제보): 작은 창(PiP)으로 나가 있거나 나가는 중이면, 방향이 세로로 바뀌어도
+     * 전체화면을 풀지 않습니다. 예전에는 PiP 창이 세로가 되는 순간 이 확인이 돌아 작은 창의
+     * 영상까지 닫혔습니다.
+     */
     private val rotationExitCheck = Runnable {
         if (fullscreenHolder == null) return@Runnable
+        if (!canAutoExitFullscreen()) {
+            // 작은 창·백그라운드에서는 전체화면을 건드리지 않고 방향 규칙만 처음으로 되돌립니다.
+            rotationGuard.reset()
+            return@Runnable
+        }
         if (rotationGuard.confirm(lastOrientationDegrees)) {
             toast("세로로 돌려서 웹 화면으로 돌아왔어요")
             exitFullscreen()
         }
+    }
+
+    /**
+     * v1.0.2: 방향 때문에 전체화면을 스스로 풀어도 되는 상태인지.
+     *
+     * 작은 창(PiP) 안이거나 그리로 넘어가는 중, 앱이 뒤로 가는 중, 액티비티가 정리·재생성 중이면
+     * 자동 해제를 하지 않습니다.
+     */
+    private fun canAutoExitFullscreen(): Boolean {
+        if (isFinishing || isDestroyed || isChangingConfigurations) return false
+        if (!appResumed || userLeaving) return false
+        if (isPipOrEntering()) return false
+        return true
+    }
+
+    /** v1.0.2: 예약된 세로 전환 확인을 취소하고 방향 규칙을 처음 상태로 되돌립니다. */
+    private fun cancelRotationExit() {
+        handler.removeCallbacks(rotationExitCheck)
+        rotationGuard.reset()
     }
 
     /** v2.2.2 (요구사항 5): 가로가 된 뒤 1.0초가 지나도 가로면 영상을 전체화면에 넣습니다. */
@@ -2855,6 +2889,11 @@ class MainActivity : Activity() {
                 if (orientation == ORIENTATION_UNKNOWN) return
                 lastOrientationDegrees = orientation
                 if (fullscreenHolder != null) {
+                    // v1.0.2: 작은 창(PiP) 안이거나 넘어가는 중이면 전체화면 해제를 예약하지 않습니다.
+                    if (isPipOrEntering()) {
+                        cancelRotationExit()
+                        return
+                    }
                     when (rotationGuard.onOrientation(orientation)) {
                         FullscreenRotationGuard.Action.SCHEDULE_EXIT -> {
                             handler.removeCallbacks(rotationExitCheck)
@@ -2903,6 +2942,12 @@ class MainActivity : Activity() {
      * 처음부터 세로로 켠 영상은 그대로 두고, **가로를 본 뒤 세로로 돌릴 때만** 빠져나옵니다.
      */
     private fun startRotationWatch() {
+        // v1.0.2: 작은 창(PiP) 안이거나 넘어가는 중이면 방향 감시로 전체화면을 건드리지 않습니다.
+        if (isPipOrEntering()) {
+            rotationGuard.stop()
+            handler.removeCallbacks(rotationExitCheck)
+            return
+        }
         rotationGuard.start()
         // 전체화면 동안에는 세로 → 가로 자동 전체화면을 청하지 않습니다.
         rotateToFullscreenGuard.stop()
@@ -3673,6 +3718,15 @@ class MainActivity : Activity() {
     /** 지금 작은 창 안에 있는지. */
     private var inPip = false
 
+    /**
+     * v1.0.2: 작은 창으로 넘어가기를 청했지만 아직 시스템 콜백을 못 받은 상태.
+     * onPictureInPictureModeChanged 가 오기 전에 방향이 바뀌어도 전체화면을 풀지 않게 합니다.
+     */
+    private var pipEntering = false
+
+    /** v1.0.2: 작은 창 진입을 청한 시각. 콜백이 오지 않아도 이 시각으로 잠시만 막습니다. */
+    private var pipEnterAt = 0L
+
     /** 작은 창 진입을 청한 시각. onPause 가 먼저 오는 경우를 메우는 데 씁니다. */
     private var pipRequestAt = 0L
 
@@ -3700,6 +3754,13 @@ class MainActivity : Activity() {
      */
     private var pageVideoAspect = 0f
 
+    /** v1.0.2: 지금 작은 창(PiP) 안이거나 그리로 넘어가는 중인지. */
+    private fun isPipOrEntering(): Boolean {
+        if (inPip || isInPipNow() || pipEntering) return true
+        return pipEnterAt > 0L &&
+            System.currentTimeMillis() - pipEnterAt < FullscreenRotationGuard.PIP_ENTER_GUARD_MS
+    }
+
     /** 시스템이 보는 작은 창 상태 (onPause 안에서도 믿을 수 있는 값). */
     private fun isInPipNow(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
@@ -3716,6 +3777,10 @@ class MainActivity : Activity() {
      */
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
+        // v1.0.2: 앱을 떠나는 순간 예약돼 있던 '세로 전환 → 전체화면 해제'를 먼저 취소합니다.
+        // (홈으로 나가며 PiP 로 넘어가는 사이에 이 확인이 돌아 영상이 닫히던 문제)
+        userLeaving = true
+        cancelRotationExit()
         tryEnterPip()
     }
 
@@ -3766,10 +3831,17 @@ class MainActivity : Activity() {
             pipKeepPlaying = armYouTubeForPip()
             fillPageForPip()
             pipRequestAt = System.currentTimeMillis()
+            // v1.0.2: 진입을 청한 순간부터는 방향으로 전체화면을 풀지 않습니다.
+            pipEntering = true
+            pipEnterAt = pipRequestAt
             // v2.3.5: 작은 창이 열리지 못했으면 씌운 CSS 를 곧바로 걷습니다(화면이 커진 채 남지 않게).
-            if (!enterPictureInPictureMode(params)) unfillPageForPip()
+            if (!enterPictureInPictureMode(params)) {
+                pipEntering = false
+                unfillPageForPip()
+            }
         } catch (t: Throwable) {
             // 작은 창을 지원하지 않는 기기·런처에서는 그냥 넘어갑니다.
+            pipEntering = false
             unfillPageForPip()
         }
     }
@@ -3862,6 +3934,11 @@ class MainActivity : Activity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         inPip = isInPictureInPictureMode
+        pipEntering = false
+        // v1.0.2 (사용자 제보): 작은 창으로 들어가거나 나올 때, 예약돼 있던 '세로 전환 → 전체화면
+        // 해제'를 취소하고 방향 규칙을 처음 상태로 되돌립니다. PiP 창이 세로가 되는 순간 이 확인이
+        // 돌아 작은 창의 영상까지 닫히던 문제를, 복귀 직후의 오작동과 함께 막습니다.
+        cancelRotationExit()
         if (isInPictureInPictureMode) {
             // WebView 가 영상을 멈추지 않도록 탭을 깨워 두고 타이머를 살립니다.
             for (tab in tabs) {
