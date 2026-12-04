@@ -43,6 +43,12 @@
         android:theme="@style/Theme.Jini"
         android:usesCleartextTraffic="true">
 
+        <!-- AdMob 앱 ID(지니장기에서 발급받은 실제 ID). 이 값이 없으면 광고 SDK 가 앱을 켜는
+             순간 MobileAdsInitProvider 에서 예외를 던져 실행 즉시 튕깁니다. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="ca-app-pub-4829568443080461~5916074917" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -77,7 +83,7 @@
         </provider>
 
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.jinisoft.jini.JiniFilesProvider"
             android:authorities="${applicationId}.files"
             android:exported="false"
             android:grantUriPermissions="true">
@@ -87,7 +93,7 @@
         </provider>
 
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name="com.jinisoft.jini.JiniUpdatesProvider"
             android:authorities="${applicationId}.updates"
             android:exported="false"
             android:grantUriPermissions="true">

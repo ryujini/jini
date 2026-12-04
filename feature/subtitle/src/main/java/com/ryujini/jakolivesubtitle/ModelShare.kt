@@ -258,16 +258,20 @@ object ModelShare {
 
     const val PERMISSION = "com.ryujini.permission.JINI_MODEL_SHARE"
     const val AUTHORITY_SUFFIX = ".modelshare"
-    const val SELF_AUTHORITY = "com.ryujini.jakolivesubtitle.modelshare"
+
+    /** This app's own provider authority — `<packageName>.modelshare`, the same rule the manifest uses. */
+    fun selfAuthority(context: Context): String = context.packageName + AUTHORITY_SUFFIX
 
     data class Peer(val authority: String, val label: String)
 
-    /** The four 지니 apps that share the model, in the order they are asked. */
+    /** The 지니 apps that share the model, in the order they are asked. */
     val PEERS = listOf(
         Peer("com.ryujini.jinijanggi$AUTHORITY_SUFFIX", "지니장기"),
         Peer("com.ryujini.jiniphoto$AUTHORITY_SUFFIX", "지니포토"),
         Peer("com.ryujini.cleanshieldbrowser$AUTHORITY_SUFFIX", "지니브라우저"),
-        Peer(SELF_AUTHORITY, "일영 한글자막")
+        // 통합 앱 안의 자막 기능은 com.jinisoft.jini.modelshare 로, 예전 단독 앱은
+        // com.ryujini.jakolivesubtitle.modelshare 로 같은 모델을 내줍니다.
+        Peer("com.ryujini.jakolivesubtitle$AUTHORITY_SUFFIX", "일영 한글자막")
     )
 
     data class Shared(var peer: Peer, val status: ModelStatus)
@@ -303,7 +307,7 @@ object ModelShare {
     /** Looks through the other 지니 apps for a ready model. */
     fun findShared(context: Context): Shared? {
         for (peer in PEERS) {
-            if (peer.authority == SELF_AUTHORITY) continue
+            if (peer.authority == selfAuthority(context)) continue
             val status = readStatus(context, peer.authority)
             if (status != null && status.ready && status.sizeBytes >= JiniModel.MIN_BYTES) {
                 return Shared(peer, status)

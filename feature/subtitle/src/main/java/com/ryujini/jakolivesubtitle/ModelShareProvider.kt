@@ -17,14 +17,19 @@ import java.io.FileNotFoundException
  * source, so a 2.6 GB model is downloaded once and copied between them instead of being kept
  * four times over.
  *
- *   content://com.ryujini.jakolivesubtitle.modelshare/status
+ *   content://<package>.modelshare/status
  *       → model_id, file_name, size_bytes, ready(1/0), version
- *   content://com.ryujini.jakolivesubtitle.modelshare/model
+ *   content://<package>.modelshare/model
  *       → the model file itself (read only)
- *   content://com.ryujini.jakolivesubtitle.modelshare/models
+ *   content://<package>.modelshare/models
  *       → name, size, mime (the list shape 지니브라우저 uses)
- *   content://com.ryujini.jakolivesubtitle.modelshare/model/<name>
+ *   content://<package>.modelshare/model/<name>
  *       → a named model file
+ *
+ * The authority follows the app's own package (`<packageName>.modelshare`) instead of a fixed
+ * string: the standalone 일영한자막 app (com.ryujini.jakolivesubtitle) declares the same provider
+ * under its own package, and a hard-coded authority made the two apps collide at install time
+ * (INSTALL_FAILED_CONFLICTING_PROVIDER).
  *
  * Only files inside the dedicated `filesDir/models` folder are exposed, and only to apps signed
  * with the shared release key: `com.ryujini.permission.JINI_MODEL_SHARE` is declared
@@ -113,7 +118,7 @@ class ModelShareProvider : ContentProvider() {
     ): Int = throw UnsupportedOperationException("모델 공유 통로는 읽기만 됩니다")
 
     companion object {
-        const val AUTHORITY = "com.ryujini.jakolivesubtitle.modelshare"
+        const val AUTHORITY_SUFFIX = ".modelshare"
         const val MODEL_DIR = "models"
 
         const val PATH_STATUS = "status"

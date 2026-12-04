@@ -30,10 +30,13 @@
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 
-        <!-- 내려받은 Gemma 모델을 같은 서명 키의 지니 앱에 나눠 줍니다(읽기 전용). -->
+        <!-- 내려받은 Gemma 모델을 같은 서명 키의 지니 앱에 나눠 줍니다(읽기 전용).
+             authority 는 앱 패키지마다 달라야 합니다. 고정 문자열을 쓰면 예전 단독 앱
+             (com.ryujini.jakolivesubtitle)이 깔린 폰에서 INSTALL_FAILED_CONFLICTING_PROVIDER
+             로 설치가 막힙니다. -->
         <provider
             android:name=".ModelShareProvider"
-            android:authorities="com.ryujini.jakolivesubtitle.modelshare"
+            android:authorities="${applicationId}.modelshare"
             android:exported="true"
             android:permission="com.ryujini.permission.JINI_MODEL_SHARE" />
     </application>
