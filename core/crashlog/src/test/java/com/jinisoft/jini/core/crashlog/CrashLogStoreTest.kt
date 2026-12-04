@@ -109,11 +109,15 @@ class CrashLogStoreTest {
     fun `note and time label are readable`() {
         val dir = tempDir()
         store(dir).save(module = "a", summary = "오류", note = "사용자가 사진 3장을 고른 뒤")
-        // v1.0.3: 읽을 때도 쓴 때와 같은 시간대를 씁니다.
-        // (기본 시간대만 쓰면 UTC 로 도는 CI 에서 날짜가 하루 밀려 이 테스트가 깨졌습니다.)
-        val entry = CrashLogStore(dir, timeZone = TimeZone.getTimeZone("Asia/Seoul")).list().single()
+        val entry = CrashLogStore(dir).list().single()
         assertEquals("사용자가 사진 3장을 고른 뒤", entry.note)
-        assertTrue(entry.timeLabel.startsWith("2023-11-15"))
+        // v1.0.3: 표시 시각은 기기의 시간대를 따르므로, 날짜를 고정값으로 비교하면
+        // UTC 로 도는 CI 에서 하루 밀려 깨집니다. 같은 규칙으로 계산한 값과 견줍니다.
+        val expectedDate = java.time.format.DateTimeFormatter
+            .ofPattern("yyyy-MM-dd", java.util.Locale.US)
+            .withZone(java.time.ZoneId.systemDefault())
+            .format(java.time.Instant.ofEpochMilli(1_700_000_000_000L))
+        assertTrue(entry.timeLabel.startsWith(expectedDate))
         assertTrue(entry.headline.startsWith("오류 a · "))
     }
 }
