@@ -1,0 +1,317 @@
+package com.jinisoft.jini.core.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.core.common.JiniAndroidVersions
+import com.jinisoft.jini.core.common.JiniFeatureEntry
+import com.jinisoft.jini.core.common.JiniFeatureIcons
+
+/** 아이콘 대신 쓰는 글자 메달. 지니 프로그램마다 색과 첫 글자가 다릅니다. */
+object JiniFeaturePalette {
+    private val pairs = mapOf(
+        JiniFeatureIcons.MEMO to (Color(0xFF2E7D6B) to Color(0xFFBFE3D8)),
+        JiniFeatureIcons.BROWSER to (Color(0xFF2D5F9A) to Color(0xFFC7DAF2)),
+        JiniFeatureIcons.PHOTO to (Color(0xFFB3562B) to Color(0xFFF6D6C4)),
+        JiniFeatureIcons.SCRAPER to (Color(0xFF6B5B95) to Color(0xFFDCD3EE)),
+        JiniFeatureIcons.MEETING to (Color(0xFF9A5B2D) to Color(0xFFF2DCC4)),
+        JiniFeatureIcons.SUBTITLE to (Color(0xFF2F7A8A) to Color(0xFFC6E6EC)),
+        JiniFeatureIcons.JANGGI to (Color(0xFF7A2F3A) to Color(0xFFEFC9CF)),
+        JiniFeatureIcons.BASKET to (Color(0xFF4C7A2F) to Color(0xFFD7E8C4))
+    )
+
+    fun colors(iconKey: String): Pair<Color, Color> =
+        pairs[iconKey] ?: (Color(0xFF5A5A5A) to Color(0xFFE0E0E0))
+
+    /** 홈 카드에 넣을 한 글자. */
+    fun letter(displayName: String, iconKey: String): String {
+        val explicit = mapOf(
+            JiniFeatureIcons.MEMO to "메",
+            JiniFeatureIcons.BROWSER to "브",
+            JiniFeatureIcons.PHOTO to "포",
+            JiniFeatureIcons.SCRAPER to "스",
+            JiniFeatureIcons.MEETING to "회",
+            JiniFeatureIcons.SUBTITLE to "자",
+            JiniFeatureIcons.JANGGI to "장",
+            JiniFeatureIcons.BASKET to "바"
+        )
+        return explicit[iconKey] ?: displayName.take(1).ifBlank { "?" }
+    }
+}
+
+@Composable
+fun JiniMedallion(
+    displayName: String,
+    iconKey: String,
+    size: Int = 44,
+    modifier: Modifier = Modifier
+) {
+    val (strong, soft) = JiniFeaturePalette.colors(iconKey)
+    Box(
+        modifier = modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(Brush.linearGradient(listOf(soft, soft.copy(alpha = 0.65f))))
+            .border(1.dp, strong.copy(alpha = 0.12f), CircleShape),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = JiniFeaturePalette.letter(displayName, iconKey),
+            color = strong,
+            fontSize = (size * 0.42).sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+/** 홈·설정 어디에나 쓰는 기본 카드. */
+@Composable
+fun JiniCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+    ) {
+        Box(Modifier.padding(16.dp)) { content() }
+    }
+}
+
+/** 홈 화면의 프로그램 카드 하나. */
+@Composable
+fun JiniFeatureCard(
+    feature: JiniFeatureEntry,
+    locked: Boolean,
+    subtitleOverride: String? = null,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val (strong, _) = JiniFeaturePalette.colors(feature.iconKey)
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(18.dp))
+            .clickable(enabled = !locked) { onClick() }
+            .padding(14.dp)
+            .semantics {
+                contentDescription = if (locked) {
+                    "${feature.displayName}, 이 기기에서는 쓸 수 없습니다"
+                } else {
+                    "${feature.displayName} 열기"
+                }
+            },
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        JiniMedallion(feature.displayName, feature.iconKey)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = feature.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (locked) {
+                    Spacer(Modifier.width(6.dp))
+                    JiniPill(text = JiniAndroidVersions.label(feature.requiredApiLevel), tone = PillTone.Muted)
+                }
+            }
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitleOverride ?: feature.description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = if (locked) "잠김" else "열기",
+            style = MaterialTheme.typography.labelMedium,
+            color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else strong
+        )
+    }
+}
+
+enum class PillTone { Green, Amber, Danger, Muted }
+
+@Composable
+fun JiniPill(text: String, tone: PillTone = PillTone.Green) {
+    val (bg, fg) = when (tone) {
+        PillTone.Green -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
+        PillTone.Amber -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        PillTone.Danger -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        PillTone.Muted -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(bg)
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+    ) {
+        Text(text, style = MaterialTheme.typography.labelSmall, color = fg, maxLines = 1)
+    }
+}
+
+/** 안내 띠(리소스 내려받기 안내 등). */
+@Composable
+fun JiniBanner(
+    title: String,
+    body: String,
+    tone: PillTone = PillTone.Green,
+    progress: Float? = null,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val (bg, fg) = when (tone) {
+        PillTone.Green -> MaterialTheme.colorScheme.primaryContainer to MaterialTheme.colorScheme.primary
+        PillTone.Amber -> MaterialTheme.colorScheme.secondaryContainer to MaterialTheme.colorScheme.onSecondaryContainer
+        PillTone.Danger -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.onErrorContainer
+        PillTone.Muted -> MaterialTheme.colorScheme.surfaceVariant to MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(bg)
+            .padding(14.dp)
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, color = fg)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            body,
+            style = MaterialTheme.typography.bodyMedium,
+            color = fg.copy(alpha = 0.85f)
+        )
+        if (progress != null) {
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { progress.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                color = fg,
+                trackColor = fg.copy(alpha = 0.18f)
+            )
+        }
+        if (actionLabel != null && onAction != null) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = actionLabel,
+                style = MaterialTheme.typography.labelLarge,
+                color = fg,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { onAction() }
+                    .padding(vertical = 4.dp)
+            )
+        }
+    }
+}
+
+/** 설정 목록의 한 줄. */
+@Composable
+fun JiniSettingRow(
+    title: String,
+    subtitle: String? = null,
+    value: String? = null,
+    switch: Boolean? = null,
+    enabled: Boolean = true,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) Modifier.clickable(enabled = enabled) { onClick() } else Modifier
+            )
+            .padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleMedium,
+                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+        Spacer(Modifier.width(12.dp))
+        when {
+            switch != null -> Switch(checked = switch, onCheckedChange = { onClick?.invoke() })
+            value != null -> Text(
+                value,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/** 섹션 제목 + 위쪽 여백. */
+@Composable
+fun JiniSectionTitle(text: String, trailing: String? = null) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (trailing != null) {
+            Text(
+                trailing,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}

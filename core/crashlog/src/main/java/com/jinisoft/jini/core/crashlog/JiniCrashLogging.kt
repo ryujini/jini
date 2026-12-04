@@ -1,0 +1,97 @@
+package com.jinisoft.jini.core.crashlog
+
+import android.content.Context
+import android.os.Build
+import java.io.File
+import java.util.Locale
+
+/**
+ * 앱 어디에서든 오류를 즉시 파일로 남기는 통로.
+ *
+ * 규칙: 사용자가 무언가를 누르지 않아도, 오류가 나면 그 순간 바로 기록이 남아 있어야 합니다.
+ * 그래서 [init] 은 Application.onCreate 에서 가장 먼저 부릅니다.
+ */
+object JiniCrashLogging {
+
+    @Volatile
+    private var store: CrashLogStore? = null
+
+    @Volatile
+    private var deviceInfo: String = ""
+
+    @Volatile
+    private var appVersion: String = ""
+
+    @Volatile
+    var enabled: Boolean = true
+
+    /** filesDir/logs 아래에 기록을 남기도록 준비합니다. 여러 번 불러도 안전합니다. */
+    fun init(context: Context, versionName: String, versionCode: Int, extra: String = "") {
+        if (store != null) return
+        val dir = File(context.filesDir, "logs")
+        store = CrashLogStore(dir)
+        appVersion = "$versionName ($versionCode)"
+        deviceInfo = describeDevice(context) + if (extra.isNotBlank()) " / $extra" else ""
+    }
+
+    fun store(): CrashLogStore? = store
+
+    fun logDir(context: Context): File = File(context.filesDir, "logs")
+
+    /**
+     * 죽지 않은 오류(네트워크 실패·파싱 실패 등)를 남깁니다.
+     * 실패해도 앱 동작을 막지 않도록 예외를 밖으로 던지지 않습니다.
+     */
+    fun reportNonFatal(
+        module: String,
+        throwable: Throwable? = null,
+        summary: String? = null,
+        note: String = ""
+    ) {
+        if (!enabled) return
+        val target = store ?: return
+        runCatching {
+            target.save(
+                module = module,
+                throwable = throwable,
+                summary = summary ?: throwable?.orSummary("알 수 없는 오류") ?: "알 수 없는 오류",
+                fatal = false,
+                threadName = Thread.currentThread().name,
+                appVersion = appVersion,
+                deviceInfo = deviceInfo,
+                note = note
+            )
+        }
+    }
+
+    /** 치명적 오류를 남깁니다(핸들러가 부릅니다). */
+    internal fun recordFatal(module: String, throwable: Throwable): File? {
+        val target = store ?: return null
+        return runCatching {
+            target.save(
+                module = module,
+                throwable = throwable,
+                fatal = true,
+                threadName = Thread.currentThread().name,
+                appVersion = appVersion,
+                deviceInfo = deviceInfo
+            )
+        }.getOrNull()
+    }
+
+    fun appVersionLabel(): String = appVersion
+
+    fun deviceLabel(): String = deviceInfo
+
+    fun describeDevice(context: Context): String {
+        val abis = Build.SUPPORTED_ABIS?.joinToString(",") ?: ""
+        val locale = Locale.getDefault()
+        return buildString {
+            append("Android ${Build.VERSION.RELEASE}(SDK ${Build.VERSION.SDK_INT})")
+            append(" / ${Build.MANUFACTURER} ${Build.MODEL}")
+            append(" / ${locale.language}-${locale.country}")
+            append(" / abi:$abis")
+            append(" / pkg:${context.packageName}")
+        }
+    }
+}

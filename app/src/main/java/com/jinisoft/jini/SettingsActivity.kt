@@ -1,0 +1,319 @@
+package com.jinisoft.jini
+
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.core.common.JiniResourceSpec
+import com.jinisoft.jini.core.crashlog.JiniCrashLogging
+import com.jinisoft.jini.core.resources.JiniResources
+import com.jinisoft.jini.core.resources.ResourcePhase
+import com.jinisoft.jini.core.resources.ResourceStatus
+import com.jinisoft.jini.core.ui.JiniBanner
+import com.jinisoft.jini.core.ui.JiniCard
+import com.jinisoft.jini.core.ui.JiniPill
+import com.jinisoft.jini.core.ui.JiniSectionTitle
+import com.jinisoft.jini.core.ui.JiniSettingRow
+import com.jinisoft.jini.core.ui.JiniTheme
+import com.jinisoft.jini.core.ui.PillTone
+import kotlinx.coroutines.launch
+
+/** 설정: 리소스 상태 · 자동 업데이트 확인 · 에러 로그 · 앱 정보. */
+class SettingsActivity : ComponentActivity() {
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setContent {
+            JiniTheme {
+                SettingsScreen(
+                    onBack = { finish() },
+                    onOpenErrorLog = { startActivity(Intent(this, ErrorLogActivity::class.java)) },
+                    context = this
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsScreen(
+    onBack: () -> Unit,
+    onOpenErrorLog: () -> Unit,
+    context: android.content.Context
+) {
+    val manager = JiniResources.manager()
+    val statuses: Map<String, ResourceStatus> =
+        manager?.statuses?.collectAsState(initial = emptyMap())?.value ?: emptyMap()
+    val specs: List<JiniResourceSpec> = manager?.specs ?: emptyList()
+    val overall = manager?.overall()
+    val scope = rememberCoroutineScope()
+
+    var updateMessage by remember { mutableStateOf<String?>(null) }
+    var updateBusy by remember { mutableStateOf(false) }
+    var pendingRelease by remember { mutableStateOf<com.jinisoft.jini.core.network.JiniRelease?>(null) }
+
+    LazyColumn(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(38.dp)
+                        .clip(CircleShape)
+                        .clickable { onBack() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(Icons.Filled.ArrowBack, contentDescription = "뒤로", tint = MaterialTheme.colorScheme.onBackground)
+                }
+                Spacer(Modifier.width(6.dp))
+                Text("설정", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
+            }
+        }
+
+        item { JiniSectionTitle("리소스", overall?.label()) }
+
+        item {
+            JiniCard {
+                Column {
+                    Text(
+                        "무거운 음성·비전 모델은 앱에 넣지 않고 처음 한 번만 내려받습니다. " +
+                            "받는 동안에도 다른 프로그램은 그대로 쓸 수 있고, 다 받으면 알림으로 알려 드립니다.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (overall != null) {
+                        Spacer(Modifier.height(10.dp))
+                        LinearProgressIndicator(
+                            progress = { overall.fraction.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                            color = MaterialTheme.colorScheme.primary,
+                            trackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            JiniPill(overall.label(), if (overall.failed > 0) PillTone.Amber else PillTone.Green)
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    JiniSettingRow(
+                        title = "지금 받기",
+                        subtitle = "백그라운드에서 이어 받습니다(알림으로 진행률 표시)",
+                        onClick = { JiniResources.startNow(context) }
+                    )
+                }
+            }
+        }
+
+        if (specs.isNotEmpty()) {
+            item { JiniSectionTitle("받는 파일", "${specs.size}개") }
+            item {
+                JiniCard {
+                    Column {
+                        specs.forEachIndexed { index, spec ->
+                            if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                            val status = statuses[spec.id]
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(spec.displayName, style = MaterialTheme.typography.titleMedium)
+                                    Text(
+                                        text = buildString {
+                                            append(spec.sizeLabel)
+                                            if (spec.optional) append(" · 없어도 됨")
+                                            if (status != null) append(" · ${status.progressLabel()}")
+                                        },
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                if (status?.phase == ResourcePhase.FAILED || status?.phase == ResourcePhase.SKIPPED) {
+                                    Text(
+                                        "다시 시도",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                scope.launch { JiniResources.retry(spec.id) }
+                                            }
+                                            .padding(6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        item { JiniSectionTitle("업데이트") }
+        item {
+            JiniCard {
+                Column {
+                    JiniSettingRow("현재 버전", value = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    JiniSettingRow(
+                        title = "새 버전 확인",
+                        subtitle = if (updateBusy) "확인 중…" else (updateMessage ?: "ryujini/jini 릴리스에서 확인합니다"),
+                        value = if (updateBusy) null else "확인",
+                        enabled = !updateBusy,
+                        onClick = {
+                            if (updateBusy) return@JiniSettingRow
+                            updateBusy = true
+                            updateMessage = null
+                            pendingRelease = null
+                            scope.launch {
+                                val result = JiniUpdates.check()
+                                updateBusy = false
+                                result.onSuccess { release ->
+                                    if (release.isNewerThan(BuildConfig.VERSION_NAME)) {
+                                        updateMessage = "새 버전 v${release.version} 이 있습니다"
+                                        pendingRelease = release
+                                    } else {
+                                        updateMessage = "최신 버전입니다"
+                                    }
+                                }.onFailure { t ->
+                                    updateMessage = "확인 실패: ${t.message ?: t.javaClass.simpleName}"
+                                }
+                            }
+                        }
+                    )
+                    val release = pendingRelease
+                    if (release != null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        JiniSettingRow(
+                            title = "v${release.version} 내려받아 설치",
+                            subtitle = "설치 화면에서 마지막 [설치]는 직접 눌러 주세요",
+                            value = "받기",
+                            onClick = {
+                                scope.launch {
+                                    val result = JiniUpdates.downloadAndInstall(context, release)
+                                    result.onSuccess { file ->
+                                        Toast.makeText(context, "내려받았습니다. 설치 화면을 엽니다", Toast.LENGTH_SHORT).show()
+                                        JiniUpdates.install(context, file)
+                                    }.onFailure { t ->
+                                        Toast.makeText(context, "내려받기 실패: ${t.message}", Toast.LENGTH_LONG).show()
+                                    }
+                                }
+                            }
+                        )
+                    }
+                    if (!updateMessage.isNullOrBlank() && pendingRelease == null) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        JiniSettingRow("결과", subtitle = updateMessage)
+                    }
+                }
+            }
+        }
+
+        item { JiniSectionTitle("오류 로그") }
+        item {
+            JiniCard {
+                Column {
+                    JiniSettingRow(
+                        title = "기록 보기",
+                        subtitle = "오류가 나면 그 순간 기기에 기록이 남습니다",
+                        value = "${JiniErrorLogExport.count()}건",
+                        onClick = onOpenErrorLog
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    JiniSettingRow(
+                        title = "로그 파일로 보내기",
+                        subtitle = "공유 시트에서 메일·메신저로 개발자에게 보낼 수 있습니다",
+                        value = "공유",
+                        onClick = {
+                            if (!JiniErrorLogExport.share(context)) {
+                                Toast.makeText(context, "보낼 기록이 없습니다", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    )
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    JiniSettingRow(
+                        title = "시험 기록 남기기",
+                        subtitle = "오류 로그가 제대로 쌓이는지 확인합니다",
+                        value = "남기기",
+                        onClick = {
+                            JiniErrorLogExport.writeTestRecord()
+                            Toast.makeText(context, "시험 기록을 남겼습니다", Toast.LENGTH_SHORT).show()
+                        }
+                    )
+                }
+            }
+        }
+
+        item { JiniSectionTitle("앱 정보") }
+        item {
+            JiniCard {
+                Column {
+                    JiniSettingRow("앱 이름", value = "지니 (Jini)")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    JiniSettingRow("패키지", value = context.packageName)
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    JiniSettingRow("프로그램", value = "${JiniFeatureCatalog.registry.features.size}개")
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    JiniSettingRow("기기", subtitle = JiniCrashLogging.deviceLabel())
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                    JiniSettingRow("안드로이드", value = "API ${Build.VERSION.SDK_INT}")
+                }
+            }
+        }
+
+        item {
+            JiniBanner(
+                title = "프로그램별 업데이트는 꺼져 있습니다",
+                body = "예전 각자 앱에 있던 '새 버전 받기'는 통합 앱에서는 위 '새 버전 확인' 하나로 모았습니다.",
+                tone = PillTone.Muted
+            )
+        }
+    }
+}

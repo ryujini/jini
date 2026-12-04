@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  업데이트 내려받기 알림의 작은 아이콘.
+  안드로이드는 알림 아이콘을 흰색 실루엣으로만 그리므로 색 없이 모양만 둡니다.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24"
+    android:tint="#FFFFFFFF">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M11,3h2v9.17l3.09,-3.09 1.41,1.42L12,16l-5.5,-5.5 1.41,-1.42L11,12.17z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M5,18h14v2H5z" />
+</vector>

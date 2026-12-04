@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="jini_paper">#FBF7F2</color>
+    <color name="jini_ink">#1B1B1B</color>
+    <color name="jini_green">#1F6F5C</color>
+
+    <style name="Theme.Jini" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/jini_paper</item>
+        <item name="android:statusBarColor">@color/jini_paper</item>
+        <item name="android:navigationBarColor">@color/jini_paper</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:colorAccent">@color/jini_green</item>
+    </style>
+</resources>

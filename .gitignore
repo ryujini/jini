@@ -1,0 +1,24 @@
+# 빌드 산출물
+build/
+*/build/
+**/build/
+.gradle/
+.kotlin/
+
+# 로컬 설정(머신마다 다름)
+local.properties
+
+# 서명 키는 절대 올리지 않습니다(CI secret 으로 넘깁니다)
+keys/
+*.p12
+*.jks
+*.keystore
+*.pass
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# 잡다한 로그
+*.log

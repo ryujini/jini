@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">지니장기</string>
+
+    <!-- AdMob (류지니님 계정에서 발급한 실제 ID)
+         앱: 지니장기 / 전면 광고 단위: 지니장기_대국종료_전면
+         새 ID 로 바꾸려면 이 두 줄만 고치면 됩니다. -->
+    <string name="admob_app_id" translatable="false">ca-app-pub-4829568443080461~5916074917</string>
+    <string name="admob_interstitial_id" translatable="false">ca-app-pub-4829568443080461/5832314439</string>
+</resources>

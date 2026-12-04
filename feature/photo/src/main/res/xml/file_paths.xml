@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <cache-path
+        name="shared"
+        path="shared/" />
+    <cache-path
+        name="cache"
+        path="." />
+    <!-- v1.1.2: 업데이트 APK(cacheDir/updates)를 설치 화면에 넘깁니다. -->
+    <cache-path
+        name="updates"
+        path="updates/" />
+</paths>

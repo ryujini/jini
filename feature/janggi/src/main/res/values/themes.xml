@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.JiniJanggi" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#07110E</item>
+        <item name="android:statusBarColor">#07110E</item>
+        <item name="android:navigationBarColor">#07110E</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+
+    <!--
+      v1.0.13: '설치 준비 완료' 알림이 여는 화면은 설치 화면만 띄우고 바로 사라지므로
+      배경 없이(투명) 띄웁니다.
+    -->
+    <style name="Theme.JiniJanggi.Install" parent="android:Theme.Translucent.NoTitleBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:windowNoTitle">true</item>
+    </style>
+</resources>

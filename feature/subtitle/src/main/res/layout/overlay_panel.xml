@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  One floating panel. The window itself gets a fixed width
+  (min(screen * 0.88, 360dp)) in OverlayController, so the control bar on top and the
+  subtitle box below are exactly the same width and line up cleanly.
+-->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/panelRoot"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_horizontal"
+    android:orientation="vertical">
+
+    <!-- Compact controls, attached right above the subtitle box -->
+    <LinearLayout
+        android:id="@+id/controlsBar"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:background="@drawable/bg_control_pill"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="7dp"
+        android:paddingEnd="12dp">
+
+        <ImageButton
+            android:id="@+id/btnPlay"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="시작"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_play" />
+
+        <ImageButton
+            android:id="@+id/btnPause"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="2dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="일시정지"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_pause" />
+
+        <!-- v1.4.0: 화면 자막 OCR — 누르면 이 자막 창 자리 그대로를 읽어 한글로 번역합니다. -->
+        <TextView
+            android:id="@+id/btnOcr"
+            android:layout_width="34dp"
+            android:layout_height="22dp"
+            android:layout_marginStart="3dp"
+            android:background="@drawable/bg_ocr_chip"
+            android:contentDescription="화면 자막 OCR 켜기/끄기"
+            android:gravity="center"
+            android:letterSpacing="0.04"
+            android:text="OCR"
+            android:textColor="#CCFFFFFF"
+            android:textSize="9sp"
+            android:textStyle="bold" />
+
+        <ImageButton
+            android:id="@+id/btnExit"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="2dp"
+            android:background="@android:color/transparent"
+            android:contentDescription="종료"
+            android:padding="6dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_close" />
+
+        <TextView
+            android:id="@+id/statusText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_weight="1"
+            android:ellipsize="end"
+            android:maxLines="1"
+            android:textColor="#CCFFFFFF"
+            android:textSize="10sp" />
+
+    </LinearLayout>
+
+    <!-- Same width as the bar above: three Korean subtitle lines, always three lines tall -->
+    <LinearLayout
+        android:id="@+id/subtitleBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="3dp"
+        android:background="@drawable/bg_subtitle"
+        android:gravity="center"
+        android:minHeight="86dp"
+        android:orientation="vertical"
+        android:paddingStart="14dp"
+        android:paddingTop="9dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="9dp">
+
+        <TextView
+            android:id="@+id/subtitleText"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:ellipsize="start"
+            android:gravity="center"
+            android:lineSpacingExtra="3dp"
+            android:lines="3"
+            android:maxLines="3"
+            android:minLines="3"
+            android:shadowColor="#99000000"
+            android:shadowDx="0"
+            android:shadowDy="1"
+            android:shadowRadius="3"
+            android:textColor="#FFFFFFFF"
+            android:textSize="15sp" />
+
+    </LinearLayout>
+
+</LinearLayout>

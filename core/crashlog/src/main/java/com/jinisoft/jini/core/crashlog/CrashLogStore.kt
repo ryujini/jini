@@ -1,0 +1,197 @@
+package com.jinisoft.jini.core.crashlog
+
+import java.io.File
+import java.io.PrintWriter
+import java.io.StringWriter
+import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
+
+/**
+ * 기기 안 오류 기록 한 건.
+ *
+ * 앱이 죽은 순간(치명적)과, 죽지는 않았지만 기능이 실패한 순간(비치명적)을 같은 형식으로 남깁니다.
+ */
+data class CrashLogEntry(
+    val fileName: String,
+    val timestampMillis: Long,
+    val module: String,
+    val fatal: Boolean,
+    val threadName: String,
+    val appVersion: String,
+    val deviceInfo: String,
+    val summary: String,
+    val stacktrace: String,
+    val note: String = ""
+) {
+    val timeLabel: String
+        get() = LABEL_FORMAT.format(Instant.ofEpochMilli(timestampMillis))
+
+    /** 앱 화면 목록에 한 줄로 보여 줄 제목. */
+    val headline: String
+        get() = buildString {
+            append(if (fatal) "치명 " else "오류 ")
+            append(module)
+            append(" · ")
+            append(summary.take(120))
+        }
+
+    companion object {
+        private val LABEL_FORMAT: DateTimeFormatter =
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss", Locale.US).withZone(ZoneId.systemDefault())
+    }
+}
+
+/**
+ * 오류 기록을 기기 안 파일(filesDir/logs)에 남기고 다시 읽어 옵니다.
+ *
+ * 안드로이드에 기대지 않는 순수 코틀린이라 단위 테스트에서 그대로 돌려 볼 수 있습니다.
+ * 파일 이름 규칙: `jini-error-yyyyMMdd-HHmmss-SSS-<module>.txt`
+ */
+class CrashLogStore(
+    private val dir: File,
+    private val clock: () -> Long = System::currentTimeMillis,
+    private val timeZone: TimeZone = TimeZone.getDefault(),
+    private val maxFiles: Int = 60
+) {
+
+    fun fileCount(): Int = dir.listFiles { f -> f.isFile && f.name.startsWith(PREFIX) }?.size ?: 0
+
+    fun save(
+        module: String,
+        throwable: Throwable? = null,
+        summary: String = throwable?.let { "${it.javaClass.simpleName}: ${it.message ?: ""}".trim() }
+            ?: "알 수 없는 오류",
+        fatal: Boolean = false,
+        threadName: String = Thread.currentThread().name,
+        appVersion: String = "",
+        deviceInfo: String = "",
+        note: String = ""
+    ): File {
+        val now = clock()
+        dir.mkdirs()
+        val stamp = stampFormat().format(Date(now))
+        val safeModule = module.replace(Regex("[^A-Za-z0-9_.:-]"), "_").take(60)
+        var target = File(dir, "$PREFIX$stamp-$safeModule.txt")
+        var index = 1
+        while (target.exists()) {
+            target = File(dir, "$PREFIX$stamp-$safeModule-${index++}.txt")
+        }
+        target.writeText(
+            buildString {
+                appendLine(HEADER)
+                appendLine("time: ${isoFormat().format(Date(now))}")
+                appendLine("epochMs: $now")
+                appendLine("module: $module")
+                appendLine("fatal: $fatal")
+                appendLine("thread: $threadName")
+                appendLine("app: $appVersion")
+                appendLine("device: $deviceInfo")
+                appendLine("summary: $summary")
+                if (note.isNotBlank()) appendLine("note: ${note.replace('\n', ' ')}")
+                appendLine(STACK_MARK)
+                appendLine(throwable?.stackTraceText() ?: "(스택트레이스 없음)")
+            }
+        )
+        prune()
+        return target
+    }
+
+    /** 최근 기록부터. */
+    fun files(): List<File> =
+        (dir.listFiles { f -> f.isFile && f.name.startsWith(PREFIX) } ?: emptyArray())
+            .sortedByDescending { it.name }
+
+    fun list(limit: Int = maxFiles): List<CrashLogEntry> = files().take(limit).mapNotNull { parse(it) }
+
+    fun readAll(): String {
+        val entries = files()
+        if (entries.isEmpty()) return "저장된 오류 기록이 없습니다."
+        return entries.joinToString("\n\n") { file ->
+            runCatching { file.readText() }.getOrElse { "(읽을 수 없음: ${file.name})" }
+        }
+    }
+
+    /** 개발자에게 넘길 하나의 텍스트 파일로 모읍니다. */
+    fun exportTo(destination: File): File {
+        destination.parentFile?.mkdirs()
+        destination.writeText(readAll())
+        return destination
+    }
+
+    fun clear() {
+        files().forEach { it.delete() }
+    }
+
+    /** 오래된 기록은 남겨 두지 않습니다(저장 공간 보호). */
+    fun prune() {
+        val all = files()
+        if (all.size <= maxFiles) return
+        all.drop(maxFiles).forEach { it.delete() }
+    }
+
+    private fun parse(file: File): CrashLogEntry? {
+        val text = runCatching { file.readText() }.getOrNull() ?: return null
+        val fields = mutableMapOf<String, String>()
+        val stack = StringBuilder()
+        var inStack = false
+        text.lineSequence().forEach { line ->
+            if (inStack) {
+                stack.appendLine(line)
+            } else if (line == STACK_MARK) {
+                inStack = true
+            } else {
+                val colon = line.indexOf(':')
+                if (colon > 0 && !line.startsWith("#")) {
+                    val key = line.substring(0, colon).trim()
+                    val value = line.substring(colon + 1).trim()
+                    if (key in KNOWN_KEYS) fields[key] = value
+                }
+            }
+        }
+        val name = file.name
+        val epoch = fields["epochMs"]?.toLongOrNull() ?: file.lastModified()
+        return CrashLogEntry(
+            fileName = name,
+            timestampMillis = epoch,
+            module = fields["module"] ?: "unknown",
+            fatal = fields["fatal"] == "true",
+            threadName = fields["thread"] ?: "",
+            appVersion = fields["app"] ?: "",
+            deviceInfo = fields["device"] ?: "",
+            summary = fields["summary"] ?: "(요약 없음)",
+            stacktrace = stack.toString().trimEnd(),
+            note = fields["note"] ?: ""
+        )
+    }
+
+    private fun stampFormat() = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US)
+
+    private fun isoFormat() = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).apply {
+        timeZone = this@CrashLogStore.timeZone
+    }
+
+    companion object {
+        const val PREFIX = "jini-error-"
+        const val HEADER = "# 지니 오류 기록 v1"
+        const val STACK_MARK = "--- stacktrace ---"
+        private val KNOWN_KEYS = setOf(
+            "time", "epochMs", "module", "fatal", "thread", "app", "device", "summary", "note"
+        )
+    }
+}
+
+/** 스택트레이스를 원문 그대로 문자열로. */
+fun Throwable.stackTraceText(): String {
+    val writer = StringWriter()
+    PrintWriter(writer).use { printStackTrace(it) }
+    return writer.toString().trimEnd()
+}
+
+/** 예외가 없는 실패(예: 네트워크 오류 문자열)도 같은 모양으로 남기기 위한 도우미. */
+fun Throwable.orSummary(fallback: String): String =
+    "${this.javaClass.simpleName}: ${message ?: fallback}".trim()

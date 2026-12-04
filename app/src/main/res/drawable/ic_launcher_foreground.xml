@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 지니 로고: 종이 카드 위에 놓인 초록 알 하나. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FBF7F2"
+        android:pathData="M54,26 C63,26 70,33 70,42 C70,44 69.5,45.8 68.6,47.4 L75.5,58 C76.8,60.1 76.3,62.8 74.2,64.2 L58.6,74.2 C56.5,75.6 53.7,75.2 52.1,73.3 L44.5,64.3 L44.5,64.3 C38.8,61.2 35,55.2 35,48.3 C35,36.8 43.5,26 54,26 Z" />
+    <path
+        android:fillColor="#1F6F5C"
+        android:pathData="M48.5,42.5 C52.5,42.5 55.5,45.5 55.5,49.5 C55.5,53.5 52.5,56.5 48.5,56.5 C44.5,56.5 41.5,53.5 41.5,49.5 C41.5,45.5 44.5,42.5 48.5,42.5 Z" />
+    <path
+        android:fillColor="#D98E2B"
+        android:pathData="M66,30 m-4,0 a4,4 0,1 1,8 0 a4,4 0,1 1,-8 0" />
+</vector>

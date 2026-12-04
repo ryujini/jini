@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Android 12 이상의 클라우드 백업·기기 이전에서 온디바이스 AI 모델은 빼고 메모만 옮깁니다.
+-->
+<data-extraction-rules>
+    <cloud-backup>
+        <!-- 내려받은 AI 모델과 붙인 동영상은 옮기지 않고, 메모 글·사진만 옮깁니다. -->
+        <exclude domain="file" path="ondevice" />
+        <exclude domain="file" path="models" />
+        <exclude domain="file" path="media" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="file" path="ondevice" />
+        <exclude domain="file" path="models" />
+        <exclude domain="file" path="media" />
+    </device-transfer>
+</data-extraction-rules>

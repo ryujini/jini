@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 지니바구니(기능 모듈). 매니페스트의 application 속성·런처 필터·FileProvider 는 통합 앱(:app)이 가집니다. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 바구니 이동·작물 받기·피버·실패를 진동으로 알려 줍니다. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+
+    <application>
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.JiniBasket" />
+
+        <!-- 백그라운드 APK 내려받기(통합 앱에서는 자동으로 시작하지 않습니다). -->
+        <service
+            android:name=".update.UpdateService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+    </application>
+
+</manifest>
