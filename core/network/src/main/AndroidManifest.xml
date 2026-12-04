@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!--
+      v1.0.3: 이 모듈(JiniNetwork)이 ConnectivityManager 로 인터넷 상태를 읽으므로
+      권한을 모듈에서도 밝힙니다. 앱에서도 이미 같은 권한을 선언하고 있어 중복 선언은 합쳐집니다.
+      (모듈에 선언이 없어 CI lint 가 MissingPermission 오류로 막혔습니다.)
+    -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+</manifest>
