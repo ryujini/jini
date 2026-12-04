@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+  <modelVersion>4.0.0</modelVersion>
+  <groupId>com.jinisoft.jini</groupId>
+  <artifactId>sherpa-onnx</artifactId>
+  <version>1.13.8</version>
+  <packaging>aar</packaging>
+  <name>sherpa-onnx</name>
+  <description>On-device speech recognition engine (sherpa-onnx 1.13.8 official AAR, repackaged as a maven artifact for the Jini multi-module build).</description>
+</project>
