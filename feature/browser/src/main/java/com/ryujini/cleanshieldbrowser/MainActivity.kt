@@ -723,7 +723,8 @@ class MainActivity : Activity() {
         Updater.listener = null
         // v2.3.1: VPN 서버 감시와 창 상태 알림을 정리합니다. (터널 자체는 엔진이 계속 돌립니다.)
         stopVpnWatch()
-        VpnFastConnect.cancel()
+        // v1.0.5: 화면이 정리돼도 백그라운드 연결 시도는 끊지 않고 UI 콜백만 뗍니다.
+        VpnFastConnect.detachListener()
         VpnTunnel.removeListener(vpnPhaseWatcher)
         // v2.2.2: 방향 감지와 돌려서 전체화면 예약도 함께 정리합니다.
         try {

@@ -5,27 +5,29 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * 무료 VPN 의 **빠른 연결 시도** (v1.0.4).
+ * 무료 VPN 의 **빠른 연결 시도** (v1.0.5).
  *
- * 사용자 요구: [시작] 을 누르면 서버 하나에 길게 매달리지 말고, 서버마다 1.8초만 붙어 보고
- * 안 되면 곧바로 다음 서버로 넘어가기를 반복해 빨리 연결되게 해 달라.
+ * 사용자 요구: [시작] 을 누르면 서버 하나에 길게 매달리지 말고, 서버마다 정해진 시간만 붙어
+ * 보고 안 되면 곧바로 다음 서버로 넘어가기를 반복해 빨리 연결되게 해 달라.
  *
  * 동작
  * 1. VPNGate 목록에서 앱 규칙([VpnAutoSwitch.candidates])대로 후보를 고르고, 방금 실패한
  *    서버([VpnBlacklist])는 뒤로 미룹니다.
  * 2. 후보를 순서대로 [VpnTunnel.connect] 로 붙여 보고, [ATTEMPT_MS] 안에 `연결됨`이 오지
  *    않으면 기다리지 않고 다음 서버로 넘어갑니다.
- * 3. 붙으면 거기서 멈추고, [MAX_ATTEMPTS] 를 다 써도 안 되면 실패로 알립니다.
+ * 3. 붙을 때까지 받아 온 후보 전체를 순서대로 시도합니다(시도 수 상한 없음).
+ *    사용자가 [종료] 를 누르면 [cancel] 로 즉시 멈춥니다.
+ * 4. 화면이 [detachListener] 로 콜백만 떼어 가도 백그라운드 시도는 이어집니다.
  *
  * 화면(MainActivity)은 [start] 에 넘긴 콜백으로 진행 상황만 받아 표시합니다.
  */
 object VpnFastConnect {
 
-    /** 서버 하나에 붙어 보는 시간. 사용자 요구(1.5~2초)에 맞춰 1.8초. */
-    const val ATTEMPT_MS = 1_800L
-
-    /** 한 번에 시도할 서버 수 상한(너무 오래 헤매지 않게). */
-    const val MAX_ATTEMPTS = 8
+    /**
+     * 서버 하나에 붙어 보는 시간. 무료 OpenVPN 서버는 핸드셰이크에 시간이 걸려 1.8초로는
+     * 붙기 전에 다음 서버로 넘어가 버렸습니다. v1.0.5 부터 3.5초로 늘립니다.
+     */
+    const val ATTEMPT_MS = 3_500L
 
     sealed class State {
         /** [index]/[total] 번째 서버를 [server] 로 시도하는 중. */
@@ -70,10 +72,8 @@ object VpnFastConnect {
             return
         }
         // 방금 실패한 서버는 뒤로 미루되, 후보가 모자라면 어쩔 수 없이 다시 씁니다.
-        val ordered = (
-            pool.filter { it.ip !in blocked } +
-                pool.filter { it.ip in blocked }
-            ).take(MAX_ATTEMPTS)
+        // v1.0.5: 시도 수 상한(8곳)을 없애고 받아 온 후보 전체를 연결될 때까지 시도합니다.
+        val ordered = pool.filter { it.ip !in blocked } + pool.filter { it.ip in blocked }
 
         candidates = ordered
         index = 0
@@ -94,12 +94,23 @@ object VpnFastConnect {
         appContext = null
     }
 
+    /**
+     * 화면이 사라질 때 UI 콜백만 떼어 냅니다(v1.0.5).
+     *
+     * 예전에는 onDestroy 에서 [cancel] 을 불러 백그라운드 연결 시도까지 끊었습니다. 이제는
+     * 시도를 그대로 두어, 사용자가 다른 앱을 쓰다 브라우저 화면이 정리돼도 연결이 이어집니다.
+     * [cancel] 은 그대로 사용자가 [종료] 를 눌렀을 때만 부릅니다.
+     */
+    fun detachListener() {
+        listener = null
+    }
+
     private fun attemptNext() {
         if (!running) return
         val context = appContext ?: run { finishWithFailure("VPN 을 시작할 수 없어요"); return }
         val server = candidates.getOrNull(index)
         if (server == null) {
-            finishWithFailure("서버 ${candidates.size}곳 모두 2초 안에 붙지 않았어요. 잠시 뒤 다시 시도해 주세요")
+            finishWithFailure("서버 ${candidates.size}곳 모두 붙지 않았어요. 잠시 뒤 다시 시도해 주세요")
             return
         }
 
