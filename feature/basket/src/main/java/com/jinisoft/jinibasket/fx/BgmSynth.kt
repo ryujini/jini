@@ -12,7 +12,12 @@ import kotlin.random.Random
  *
  * 저작권 음원을 쓰지 않고, 이 클래스가 44.1kHz 모노 16비트 PCM 을 코드로 직접 만듭니다.
  * - [Theme.NORMAL] : 평소 플레이용 경쾌한 아케이드 루프 (120 BPM, 24박)
+ * - [Theme.ARCADE] : v1.0.4 에 더한 두 번째 곡. 슈퍼마리오풍으로 통통 튀는 **오리지널**
+ *   8비트 칩튠 (138 BPM, 24박). 음원 파일이 아니라 사각파·삼각파로 여기서 만듭니다.
  * - [Theme.FEVER]  : 피버용 변주. 같은 24박을 172 BPM 으로 몰아쳐 두 배 가까이 빠릅니다.
+ *
+ * [SONG_THEMES] 의 두 곡은 게임을 시작할 때마다 번갈아(무작위로) 골라 쓰고, 피버가 켜지면
+ * [Theme.FEVER] 로 바뀌었다가 끝나면 그 게임에서 고른 곡으로 되돌아갑니다.
  *
  * 안드로이드에 기대지 않는 순수 Kotlin 이라 단위 테스트에서 파형을 그대로 검사합니다.
  * 같은 Theme 는 몇 번을 만들어도 완전히 같은 배열이 나옵니다(난수 고정).
@@ -21,7 +26,7 @@ object BgmSynth {
 
     const val SAMPLE_RATE = 44100
 
-    /** 한 루프의 박 수. 두 테마가 같아서 피버로 바뀌면 같은 길이의 음악이 빨라집니다. */
+    /** 한 루프의 박 수. 모든 테마가 같아서 피버로 바뀌어도 같은 길이의 음악이 빨라집니다. */
     const val BEATS_PER_LOOP = 24
 
     /** 마스터 볼륨(0~1). 폰 스피커에서 효과음을 덮지 않을 만큼만. */
@@ -29,8 +34,12 @@ object BgmSynth {
 
     enum class Theme(val bpm: Float, val label: String) {
         NORMAL(120f, "아케이드"),
+        ARCADE(138f, "칩튠 러시"),
         FEVER(172f, "피버");
     }
+
+    /** 게임마다 번갈아 쓰는 곡(피버 변주 제외). */
+    val SONG_THEMES: List<Theme> = listOf(Theme.NORMAL, Theme.ARCADE)
 
     /** 음 하나. midi 0 이면 쉼표입니다. beats 는 박(4분음표) 단위 길이. */
     data class Note(val midi: Int, val beats: Float)
@@ -75,9 +84,28 @@ object BgmSynth {
     /** 6마디(24박) 베이스 근음. */
     private val BASS_ROOTS = intArrayOf(45, 41, 48, 43, 45, 41) // A2 F2 C3 G2 A2 F2
 
+    /** 칩튠 러시(ARCADE)의 베이스 근음. 밝은 C 장조 진행. */
+    private val ARCADE_ROOTS = intArrayOf(48, 45, 41, 43, 41, 48) // C3 A2 F2 G2 F2 C3
+
+    /** v1.0.4: 두 번째 곡 — 통통 튀는 오리지널 8비트 아케이드 멜로디(6마디 24박). */
+    private val ARCADE_MELODY: List<Note> = listOf(
+        Note(C5, 0.5f), Note(E5, 0.5f), Note(G5, 0.5f), Note(A5, 0.5f), Note(G5, 1f), Note(E5, 1f),
+        Note(D5, 0.5f), Note(E5, 0.5f), Note(G5, 0.5f), Note(A5, 0.5f), Note(C6, 1f), Note(A5, 1f),
+        Note(G5, 0.5f), Note(A5, 0.5f), Note(G5, 0.5f), Note(E5, 0.5f), Note(D5, 1f), Note(C5, 1f),
+        Note(C5, 0.5f), Note(D5, 0.5f), Note(E5, 0.5f), Note(G5, 0.5f), Note(A5, 2f),
+        Note(A5, 0.5f), Note(C6, 0.5f), Note(A5, 0.5f), Note(G5, 0.5f), Note(E5, 1f), Note(G5, 1f),
+        Note(D5, 0.5f), Note(E5, 0.5f), Note(D5, 0.5f), Note(C5, 0.5f), Note(C5, 2f)
+    )
+
     fun melody(theme: Theme): List<Note> = when (theme) {
         Theme.NORMAL -> NORMAL_MELODY
+        Theme.ARCADE -> ARCADE_MELODY
         Theme.FEVER -> FEVER_MELODY
+    }
+
+    private fun bassRoots(theme: Theme): IntArray = when (theme) {
+        Theme.NORMAL, Theme.FEVER -> BASS_ROOTS
+        Theme.ARCADE -> ARCADE_ROOTS
     }
 
     /** 한 루프의 길이(초). */
@@ -110,8 +138,9 @@ object BgmSynth {
         }
 
         // 2) 베이스(삼각파, 8분음표)
+        val roots = bassRoots(theme)
         for (bar in 0 until BEATS_PER_LOOP / 4) {
-            val root = BASS_ROOTS[bar % BASS_ROOTS.size]
+            val root = roots[bar % roots.size]
             for (i in 0 until 8) {
                 val startBeat = bar * 4 + i * 0.5f
                 val start = (startBeat * beatSec * SAMPLE_RATE).toInt()

@@ -110,7 +110,9 @@ class AudioTrackOutput : BgmOutput {
  */
 class BgmPlayer(
     private val synth: (BgmSynth.Theme) -> ShortArray = { BgmSynth.render(it) },
-    private val output: BgmOutput = AudioTrackOutput()
+    private val output: BgmOutput = AudioTrackOutput(),
+    /** 게임을 시작할 때마다 부를 곱 고르는 함수(테스트에서는 고정값을 넣습니다). */
+    private val songPicker: () -> BgmSynth.Theme = { pickRandomSong() }
 ) {
 
     private val buffers = ConcurrentHashMap<BgmSynth.Theme, ShortArray>()
@@ -127,6 +129,9 @@ class BgmPlayer(
     private var trackTheme: BgmSynth.Theme? = null
 
     @Volatile private var theme = BgmSynth.Theme.NORMAL
+
+    /** 이번 판에 고른 곡(피버가 끝나면 이 곡으로 되돌아갑니다). */
+    @Volatile private var song = BgmSynth.Theme.NORMAL
 
     /** 두 테마의 음원을 미리 만듭니다. 준비가 끝나면 원하는 상태에 맞춰 스스로 재생합니다. */
     fun prepare() {
@@ -172,20 +177,25 @@ class BgmPlayer(
         }
     }
 
-    /** 게임 시작: 평소 곡부터 재생합니다(폰이 무음·진동이면 조용히 기다립니다). */
+    /**
+     * 게임 시작: 두 곡([BgmSynth.SONG_THEMES]) 중 하나를 골라 재생합니다(폰이 무음·진동이면
+     * 조용히 기다립니다). 바로 전 판과 같은 곡은 피해서 번갈아 들리게 합니다.
+     */
     fun start() {
-        theme = BgmSynth.Theme.NORMAL
+        song = songPicker()
+        theme = song
         gate.wanted = true
         gate.suspended = false
         synchronized(lock) { if (gate.shouldPlay) startLocked(theme) }
     }
 
-    /** 피버 ↔ 평소 곡 전환. 재생 중이 아니면 기억만 해 둡니다. */
+    /** 피버 ↔ 평소 곡 전환. 평소 곡으로 돌아올 때는 이번 판에 고른 곡으로 돌아갑니다. */
     fun setTheme(next: BgmSynth.Theme) {
-        if (theme == next) return
-        theme = next
+        val target = if (next == BgmSynth.Theme.FEVER) BgmSynth.Theme.FEVER else song
+        if (theme == target) return
+        theme = target
         synchronized(lock) {
-            if (gate.shouldPlay) startLocked(theme)
+            if (gate.shouldPlay) startLocked(target)
         }
     }
 
@@ -238,5 +248,17 @@ class BgmPlayer(
     private fun stopLocked() {
         trackTheme = null
         output.stop()
+    }
+
+    companion object {
+        /** 바로 전 판에 쓴 곡. 같은 곡이 연달아 나오지 않게 기억합니다. */
+        @Volatile private var lastSong: BgmSynth.Theme? = null
+
+        private fun pickRandomSong(): BgmSynth.Theme {
+            val options = BgmSynth.SONG_THEMES.filter { it != lastSong }.ifEmpty { BgmSynth.SONG_THEMES }
+            val chosen = options.random()
+            lastSong = chosen
+            return chosen
+        }
     }
 }

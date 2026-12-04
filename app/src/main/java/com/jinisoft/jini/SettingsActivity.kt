@@ -99,6 +99,7 @@ private fun SettingsScreen(
     var updateMessage by remember { mutableStateOf<String?>(null) }
     var updateBusy by remember { mutableStateOf(false) }
     var pendingRelease by remember { mutableStateOf<com.jinisoft.jini.core.network.JiniRelease?>(null) }
+    var quickSwitchOn by remember { mutableStateOf(JiniQuickSwitch.isEnabled(context)) }
 
     LazyColumn(
         modifier = Modifier
@@ -138,6 +139,28 @@ private fun SettingsScreen(
                     Spacer(Modifier.height(10.dp))
                     JiniThemeSwitcher()
                 }
+            }
+        }
+
+        item { JiniSectionTitle("이동", "프로그램 사이를 오갈 때") }
+        item {
+            JiniCard {
+                JiniSettingRow(
+                    title = "앱 빠른 전환 버튼",
+                    subtitle = "프로그램 화면 가장자리에 작은 지니 단추를 띄웁니다. 끌어서 자리를 옮기고, " +
+                        "눌러서 다른 프로그램으로 바로 넘어갑니다(홈·설정 화면에서는 뜨지 않습니다).",
+                    switch = quickSwitchOn,
+                    onClick = {
+                        val next = !quickSwitchOn
+                        quickSwitchOn = next
+                        JiniQuickSwitch.setEnabled(context, next)
+                        Toast.makeText(
+                            context,
+                            if (next) "프로그램 화면에 전환 단추를 띄웁니다" else "전환 단추를 숨겼습니다",
+                            Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                )
             }
         }
 

@@ -723,6 +723,7 @@ class MainActivity : Activity() {
         Updater.listener = null
         // v2.3.1: VPN 서버 감시와 창 상태 알림을 정리합니다. (터널 자체는 엔진이 계속 돌립니다.)
         stopVpnWatch()
+        VpnFastConnect.cancel()
         VpnTunnel.removeListener(vpnPhaseWatcher)
         // v2.2.2: 방향 감지와 돌려서 전체화면 예약도 함께 정리합니다.
         try {
@@ -5442,6 +5443,13 @@ class MainActivity : Activity() {
         }
         if (requestCode == REQ_VPN_PERMISSION) {
             // v2.3.1 (요구사항 3): 안드로이드 VPN 권한 팝업의 답.
+            // v1.0.4: 빠른 연결(서버마다 2초씩)이면 허용 직후 후보 서버들로 바로 시도합니다.
+            val fastPool = pendingFastVpnPool
+            pendingFastVpnPool = null
+            if (resultCode == RESULT_OK && fastPool != null) {
+                beginFastVpn(fastPool)
+                return
+            }
             val server = pendingVpnServer
             pendingVpnServer = null
             if (resultCode == RESULT_OK && server != null) {
@@ -6648,15 +6656,18 @@ class MainActivity : Activity() {
     /** 권한 팝업에서 돌아왔을 때 붙을 서버. */
     private var pendingVpnServer: VpnGate.Server? = null
 
+    /** v1.0.4: 빠른 연결 — 권한 허용 뒤 차례로 붙어 볼 후보 서버들. */
+    private var pendingFastVpnPool: List<VpnGate.Server>? = null
+
     /** 30초마다 실측 속도·서버 목록을 다시 보고 더 빠른 곳으로 갈아타는 감시 루프. */
     private var vpnWatch: Runnable? = null
 
     /**
-     * 🌐 무료 VPN 창 (v2.3.1 → v2.3.3).
+     * 🌐 무료 VPN 창 (v1.0.4).
      *
-     * v2.3.3 부터는 **서버 목록을 보여 주지 않습니다**. 앱이 가장 빠른 해외 서버를 스스로 고르고,
-     * 연결된 뒤에는 실제로 받아 본 속도·지연과 접속자 수를 보여 줍니다. 사용자가 할 일은
-     * 켜고 끄기, 그리고 필요하면 [🔄 지금 더 빠른 서버로 교체] 한 번뿐입니다.
+     * 사용자 요구대로 창은 **깔끔하게** 유지합니다. 서버 목록·속도·설명 글은 넣지 않고,
+     * 상태 한 줄과 [▶ 시작] / [■ 종료] 단추 하나만 둡니다. 시작을 누르면 서버마다 1.8초만
+     * 붙어 보고 안 되면 즉시 다음 서버로 넘어가며([VpnFastConnect]) 빠르게 연결됩니다.
      */
     private fun showVpnSheet() {
         if (!NetGate.allowed(this)) {
@@ -6686,16 +6697,7 @@ class MainActivity : Activity() {
         body.addView(problemView)
         vpnSheetProblem = problemView
 
-        val detail = TextView(this).apply {
-            text = ""
-            textSize = 11.5f
-            setTextColor(inkSoft)
-            setLineSpacing(dp(2).toFloat(), 1f)
-            setPadding(dp(2), 0, dp(2), dp(10))
-        }
-        body.addView(detail)
-        vpnSheetDetail = detail
-
+        // v1.0.4: 서버 목록·속도·안내 글은 걷어 내고, [시작]/[종료] 단추 하나만 크게 둡니다.
         val action = TextView(this).apply {
             textSize = 14f
             gravity = Gravity.CENTER
@@ -6705,8 +6707,9 @@ class MainActivity : Activity() {
             setOnClickListener {
                 val now = VpnTunnel.phase(this@MainActivity)
                 val busy = now == VpnPhase.CONNECTING || now == VpnPhase.RECONNECTING ||
-                    VpnTunnel.isTearingDown()
-                if (now == VpnPhase.CONNECTED || (VpnTunnel.isOn(this@MainActivity) && busy)) {
+                    VpnTunnel.isTearingDown() || VpnFastConnect.isRunning()
+                if (now == VpnPhase.CONNECTED || busy || VpnTunnel.isOn(this@MainActivity)) {
+                    VpnFastConnect.cancel()
                     VpnTunnel.disconnect(this@MainActivity)
                     stopVpnWatch()
                     toast("VPN 을 끊었어요")
@@ -6718,30 +6721,14 @@ class MainActivity : Activity() {
                             VpnBlacklist.remember(this@MainActivity, ip)
                         }
                     }
-                    connectVpnAskingPermission(null)
+                    startVpnFast()
                 }
             }
         }
         body.addView(action)
         vpnSheetAction = action
 
-        // v2.3.3: 목록 대신, 지금 더 빠른 곳으로 한 번에 옮겨 줍니다.
-        val swap = TextView(this).apply {
-            text = "🔄 지금 더 빠른 서버로 교체"
-            textSize = 13f
-            gravity = Gravity.CENTER
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(accent)
-            setPadding(dp(10), dp(11), dp(10), dp(11))
-            isClickable = true
-            background = Skin.rounded(
-                if (Skin.dark(this@MainActivity)) 0xFF1B2A33.toInt() else 0xFFEFF7F9.toInt(), 14, this@MainActivity
-            )
-            setOnClickListener { swapToFasterServer() }
-        }
-        body.addView(swap)
-
-        // v2.3.3: 터널이 안 닫혀 폰 인터넷이 막힐 때 바로 기기 VPN 설정으로 갈 수 있게 합니다.
+        // v1.0.4: 터널이 안 닫혀 폰 인터넷이 막힐 때만 나타나는 비상구(평소에는 보이지 않습니다).
         val settingsBtn = TextView(this).apply {
             text = "⚙ 기기 VPN 설정 열기"
             textSize = 13f
@@ -6761,18 +6748,6 @@ class MainActivity : Activity() {
         }
         body.addView(settingsBtn)
         vpnSheetSettings = settingsBtn
-
-        val note = TextView(this).apply {
-            text = "· 오픈소스 OpenVPN 엔진(libovpn3)이 앱 안에서 직접 터널을 엽니다. 다른 앱으로 넘기지 않아요.\n" +
-                "· 서버는 앱이 스스로 고릅니다(한국 서버는 빼고 가장 빠른 해외 서버). 35초마다 실제 속도를 " +
-                "재 보고 느려지면 더 빠른 곳으로 갈아탑니다.\n" +
-                "· 연결은 폰 전체에 걸립니다. 설정에서 [외부 인터넷 연결] 을 끄면 VPN 도 바로 끊깁니다."
-            textSize = 11.5f
-            setTextColor(inkSoft)
-            setLineSpacing(dp(2).toFloat(), 1f)
-            setPadding(dp(2), dp(12), dp(2), dp(2))
-        }
-        body.addView(note)
 
         VpnTunnel.addListener(vpnPhaseWatcher)
         paintVpnSheet(VpnTunnel.phase(this))
@@ -6837,9 +6812,12 @@ class MainActivity : Activity() {
     /** VPN 창의 상태 줄·단추를 지금 상태에 맞춥니다. */
     private fun paintVpnSheet(phase: VpnPhase) {
         val status = vpnSheetStatus ?: return
-        status.text = VpnStatusText.label(phase, VpnTunnel.serverCountry(this), VpnTunnel.serverIp(this))
+        // v1.0.4: 빠른 연결 중에는 "몇 번째 서버를 시도하는지"를 보여 줍니다.
+        val hunting = VpnFastConnect.currentStatus()
+        status.text = hunting
+            ?: VpnStatusText.label(phase, VpnTunnel.serverCountry(this), VpnTunnel.serverIp(this))
         status.setTextColor(
-            when (phase) {
+            if (hunting != null) ink else when (phase) {
                 VpnPhase.CONNECTED -> accent
                 VpnPhase.ERROR -> Skin.DANGER
                 VpnPhase.OFF, VpnPhase.DISCONNECTED -> inkSoft
@@ -6857,15 +6835,15 @@ class MainActivity : Activity() {
             if (phase == VpnPhase.ERROR && VpnTunnel.hostVpnUp(this) == true) View.VISIBLE else View.GONE
         val action = vpnSheetAction ?: return
         val busy = phase == VpnPhase.CONNECTING || phase == VpnPhase.RECONNECTING ||
-            VpnTunnel.isTearingDown()
-        if (phase == VpnPhase.CONNECTED || (busy && VpnTunnel.isOn(this))) {
-            action.text = if (phase == VpnPhase.DISCONNECTED) "■ 끊는 중…" else "■ 연결 끊기"
+            VpnTunnel.isTearingDown() || VpnFastConnect.isRunning()
+        if (phase == VpnPhase.CONNECTED || busy || VpnTunnel.isOn(this)) {
+            action.text = "■ 종료"
             action.setTextColor(Skin.DANGER)
             action.background = Skin.rounded(
                 if (Skin.dark(this)) 0xFF3A2226.toInt() else 0xFFFFECEC.toInt(), 14, this
             )
         } else {
-            action.text = "▶ 가장 빠른 해외 서버로 연결"
+            action.text = "▶ 시작"
             action.setTextColor(Color.WHITE)
             action.background = Skin.rounded(Skin.ACCENT, 14, this)
         }
@@ -6945,6 +6923,63 @@ class MainActivity : Activity() {
         toast(server.label + " 로 연결을 시작했어요")
         paintVpnSheet(VpnTunnel.phase(this))
         startVpnWatch()
+    }
+
+    /**
+     * v1.0.4: VPN 창의 [시작] — 서버마다 1.8초만 붙어 보고 안 되면 곧바로 다음 서버로
+     * 넘어가는 빠른 연결을 시작합니다. VPN 권한은 처음 한 번만 묻습니다.
+     */
+    private fun startVpnFast() {
+        if (!NetGate.allowed(this)) {
+            toast(NetGate.offMessage())
+            return
+        }
+        toast("VPN 서버 목록을 받고 있어요…")
+        VpnGate.fetch(this) { servers, problem ->
+            if (isFinishing || isDestroyed) return@fetch
+            val pool = VpnAutoSwitch.candidates(servers.orEmpty())
+            if (pool.isEmpty()) {
+                toast(problem ?: "지금 쓸 수 있는 서버가 없어요")
+                return@fetch
+            }
+            val intent = VpnTunnel.prepare(this)
+            if (intent != null) {
+                pendingFastVpnPool = pool
+                try {
+                    startActivityForResult(intent, REQ_VPN_PERMISSION)
+                } catch (t: Throwable) {
+                    pendingFastVpnPool = null
+                    toast("VPN 권한 창을 열지 못했어요")
+                }
+                return@fetch
+            }
+            beginFastVpn(pool)
+        }
+    }
+
+    /** v1.0.4: 후보 서버를 차례로 짧게 시도합니다. 붙으면 감시 루프를 켭니다. */
+    private fun beginFastVpn(pool: List<VpnGate.Server>) {
+        paintVpnSheet(VpnTunnel.phase(this))
+        VpnFastConnect.start(this, pool) { state ->
+            if (isFinishing || isDestroyed) return@start
+            when (state) {
+                is VpnFastConnect.State.Trying -> paintVpnSheet(VpnTunnel.phase(this))
+                is VpnFastConnect.State.Connected -> {
+                    vpnProbe = null
+                    vpnProbeAt = 0L
+                    vpnSessions = state.server.sessions
+                    toast("VPN 연결됐어요 · " + state.server.label)
+                    startVpnWatch()
+                    paintVpnSheet(VpnTunnel.phase(this))
+                }
+                is VpnFastConnect.State.Failed -> {
+                    toast(state.reason)
+                    // 하나도 붙지 못했으면 반쯤 열린 터널을 닫아 폰 인터넷을 돌려줍니다.
+                    VpnTunnel.disconnect(this)
+                    paintVpnSheet(VpnTunnel.phase(this))
+                }
+            }
+        }
     }
 
     /**

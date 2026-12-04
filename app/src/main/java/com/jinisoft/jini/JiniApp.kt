@@ -46,6 +46,10 @@ class JiniApp : Application() {
 
         JiniResources.init(this, JiniFeatureCatalog.registry.requiredResources())
         JiniResources.startIfNeeded(this)
+
+        // 어느 프로그램 화면에서든 한 번에 다른 프로그램으로 넘어가는 단추(v1.0.4).
+        // 홈·설정·오류 기록 화면과 작은 창(PiP)에서는 스스로 뜨지 않습니다.
+        JiniQuickSwitch.install(this)
     }
 
     companion object {
