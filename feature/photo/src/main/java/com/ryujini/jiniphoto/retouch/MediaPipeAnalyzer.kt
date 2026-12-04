@@ -23,7 +23,7 @@ import java.nio.ByteOrder
  * **얼굴은 [FaceDetectPlan] 의 다단계 폴백**을 씁니다: GPU→CPU, 신뢰도 0.25, 640px 축소본.
  * 서비스 스레드와 화면(미리보기)이 같은 분석기를 동시에 쓰지 않도록 모든 호출은
  * `@Synchronized` 입니다.
- * 모델 파일은 APK 안(assets/models)에 들어 있어 인터넷 없이 동작합니다.
+ * 모델 파일은 통합 앱이 처음 한 번 내려받아 기기에 둡니다(APK 에는 넣지 않습니다).
  */
 class MediaPipeAnalyzer(
     private val context: Context,
@@ -282,11 +282,30 @@ class MediaPipeAnalyzer(
             .setOutputSegmentationMasks(quality.poseSegmentation)
             .build()
 
-    private fun baseOptions(assetPath: String, device: FaceDevice): BaseOptions =
-        BaseOptions.builder()
-            .setModelAssetPath(assetPath)
+    /**
+     * 모델 파일을 엽니다.
+     *
+     * 통합 앱(지니)에서는 무거운 모델을 APK 에 넣지 않고 처음 한 번 내려받습니다
+     * (:core:resources). 내려받은 파일(filesDir/resources/models/...)이 있으면 그 파일을 그대로
+     * 메모리에 매핑해 쓰고, 없으면 예전처럼 APK 안 assets 경로를 봅니다(각자 앱 빌드용).
+     */
+    private fun baseOptions(assetPath: String, device: FaceDevice): BaseOptions {
+        val builder = BaseOptions.builder()
             .setDelegate(if (device == FaceDevice.GPU) Delegate.GPU else Delegate.CPU)
-            .build()
+        val downloaded = java.io.File(context.filesDir, "resources/$assetPath")
+        val mapped = runCatching {
+            if (!downloaded.isFile || downloaded.length() <= 0L) return@runCatching null
+            java.io.FileInputStream(downloaded).channel.use { channel ->
+                channel.map(java.nio.channels.FileChannel.MapMode.READ_ONLY, 0L, downloaded.length())
+            }
+        }.getOrNull()
+        if (mapped != null) {
+            builder.setModelAssetBuffer(mapped)
+        } else {
+            builder.setModelAssetPath(assetPath)
+        }
+        return builder.build()
+    }
 
     @Synchronized
     override fun close() {

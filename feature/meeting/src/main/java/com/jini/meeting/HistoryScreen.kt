@@ -19,15 +19,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import com.jini.meeting.ui.MetIcons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.History
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.outlined.Download
-import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -96,7 +93,7 @@ fun HistoryScreen(
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
-                        Icons.Filled.History,
+                        Icons.Filled.Refresh,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
                         modifier = Modifier.size(40.dp)
@@ -155,7 +152,7 @@ private fun HistoryRow(meeting: MeetingSummary, onClick: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    Icons.Filled.Mic,
+                    MetIcons.Mic,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp)
@@ -428,7 +425,7 @@ fun PlaybackBar(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    imageVector = if (playing) MetIcons.Pause else Icons.Filled.PlayArrow,
                     contentDescription = if (playing) "일시정지" else "재생",
                     tint = if (enabled) MaterialTheme.colorScheme.onPrimary
                     else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -482,9 +479,9 @@ private fun ExportRow(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        ActionChip("녹음 저장", Icons.Outlined.Download, enabled = hasAudio, onClick = onExportAudio)
+        ActionChip("녹음 저장", MetIcons.Download, enabled = hasAudio, onClick = onExportAudio)
         ActionChip("공유", Icons.Filled.Share, enabled = hasAudio, onClick = onShareAudio)
-        ActionChip("자막 저장", Icons.Outlined.Save, enabled = record.lines.isNotEmpty(), onClick = onExportText)
+        ActionChip("자막 저장", MetIcons.Save, enabled = record.lines.isNotEmpty(), onClick = onExportText)
         Spacer(Modifier.weight(1f))
     }
 }

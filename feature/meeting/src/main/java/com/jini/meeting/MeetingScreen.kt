@@ -16,11 +16,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.outlined.ContentCopy
-import androidx.compose.material.icons.outlined.DeleteOutline
-import androidx.compose.material.icons.outlined.Save
+import androidx.compose.material.icons.filled.Delete
+import com.jini.meeting.ui.MetIcons
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -226,7 +223,7 @@ fun RecordButton(running: Boolean, onClick: () -> Unit) {
         ) {
             Box(contentAlignment = Alignment.Center) {
                 androidx.compose.material3.Icon(
-                    imageVector = if (running) Icons.Filled.Stop else Icons.Filled.Mic,
+                    imageVector = if (running) MetIcons.Stop else MetIcons.Mic,
                     contentDescription = if (running) "회의 멈추기" else "소리 시작",
                     tint = Color(0xFF08111F),
                     modifier = Modifier.size(32.dp)
@@ -298,13 +295,13 @@ fun MeetingBottomBar(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 RoundIconAction(
-                    icon = Icons.Outlined.ContentCopy,
+                    icon = MetIcons.ContentCopy,
                     label = "복사",
                     onClick = onCopy
                 )
                 Spacer(Modifier.width(6.dp))
                 RoundIconAction(
-                    icon = Icons.Outlined.Save,
+                    icon = MetIcons.Save,
                     label = "저장",
                     onClick = onSave
                 )
@@ -312,7 +309,7 @@ fun MeetingBottomBar(
                 RecordButton(running = state.running, onClick = onToggleRecording)
                 Spacer(Modifier.weight(1f))
                 RoundIconAction(
-                    icon = Icons.Outlined.DeleteOutline,
+                    icon = Icons.Filled.Delete,
                     label = "지우기",
                     onClick = onClear
                 )
