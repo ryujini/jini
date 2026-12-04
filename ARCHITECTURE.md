@@ -170,14 +170,29 @@ JiniCrashLogging.reportNonFatal(module, …) ← 기능이 잡은 실패(네트�
 이 저장소는 2코어·1.2GB 환경에서도 빌드되도록 `gradle.properties` 에
 `-Xmx1200m`, `parallel=false`, `kotlin.compiler.execution.strategy=in-process` 를 둡니다.
 다만 8개 기능을 한 APK 로 묶는 **dex 병합**은 1.5GB 로는 부족합니다(로컬 실측).
-그래서 릴리스 APK 는 GitHub Actions(`.github/workflows/build.yml`, 표준 러너)에서 빌드합니다.
-로컬에서 전체 APK 를 만들려면 `-Dorg.gradle.jvmargs=-Xmx4g` 이상을 권합니다.
+그래서 릴리스 APK 는 GitHub Actions(`.github/workflows/build.yml`, 표준 러너)에서 빌드하는 것을 권합니다.
+이 환경(2코어·3.6GB)에서 실제로 통과한 조합은 아래와 같습니다(2026-12-04, v1.0.0).
+
+```bash
+# 단위 테스트
+gradle --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx1200m" testDebugUnitTest
+# lint (앱은 checkDependencies=false 로 자기 코드만 검사)
+gradle --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx900m -XX:MaxMetaspaceSize=320m" :app:lintDebug
+# 릴리스 APK (공용 서명키)
+SIGNING_KEY_FILE=/path/jini-apps-release.p12 SIGNING_STORE_PASS=... SIGNING_ALIAS=jini-release \
+SIGNING_KEY_PASS=... gradle --no-daemon --max-workers=1 \
+  -Dorg.gradle.jvmargs="-Xmx1200m -XX:MaxMetaspaceSize=320m" :app:assembleRelease
+```
+
+`material-icons-extended` 를 넣으면 이 환경에서는 dex 병합이 메모리 부족으로 죽습니다
+(그래서 실제로 쓰는 아이콘만 `feature/meeting/.../MetIcons.kt` 에 직접 그렸습니다).
 
 ## 8. 알려진 한계
 
 - 지니메모 구글 드라이브 동기화: 새 패키지·서명 지문을 Firebase/Google Cloud OAuth 클라이언트에
   등록해야 합니다. 등록 전에는 로그인에서 실패하고 메모는 기기에만 저장됩니다.
-- 지니포토의 얼굴·포즈 모델(33MB)은 아직 `assets/` 에 들어 있습니다(APK 크기와의 균형).
-  더 줄이려면 `:core:resources` 로 옮기고 `requiredResources` 에 추가하면 됩니다.
+- 지니포토의 얼굴·포즈 모델(33MB)은 `PhotoFeatureEntry.requiredResources` 로 내려받습니다
+  (릴리스 자산 `face_landmarker.task` · `pose_landmarker_heavy.task`, SHA-256 검증).
+  MediaPipe 는 `setModelAssetBuffer` 로 내려받은 파일을 그대로 메모리에 매핑해 씁니다.
 - 기능별 설정 화면의 "최신 버전 확인"은 통합 앱 릴리스(1.x)를 보므로 항상 "최신 버전"으로
   보입니다(의도된 동작 — 실제 업데이트는 앱 설정에서).

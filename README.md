@@ -64,6 +64,7 @@ $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs app/build/output
 - 홈 화면 위쪽에 "필요한 리소스를 백그라운드에서 내려받고 있습니다" 안내와 진행률이 뜨고,
   그동안에도 다른 프로그램은 그대로 쓸 수 있습니다.
 - 다 받으면 **알림**으로 알려 줍니다. 실패한 파일은 `설정 › 리소스` 에서 다시 시도할 수 있습니다.
+- 지니포토의 얼굴·포즈 모델(33MB)도 이 릴리스 자산에서 내려받습니다(SHA-256 검증).
 - 회의·자막의 음성 모델은 각 프로그램이 자기 화면에서 받습니다(원래 동작 그대로).
 
 ## 오류 로그
@@ -85,5 +86,6 @@ $ANDROID_HOME/build-tools/34.0.0/apksigner verify --print-certs app/build/output
   안내 문구가 뜨고 메모 자체는 기기에 정상 저장됩니다.
 - 지니브라우저·일영한자막은 원래 안드로이드 10(API 29)부터였습니다. 통합 앱은 8.0 부터
   설치되지만, 이 두 프로그램 카드는 API 29 미만 기기에서 잠깁니다.
-- 지니장기 엔진(`libjanggi.so`)은 실행 파일이라 APK 에 압축하지 않고 포장합니다
+- APK 는 약 66MB 입니다(arm64-v8a, 모델 미포함).
+- 지니장기 엔진(`libjanggi.so`)은 실행 파일이라 설치할 때 기기로 풀리도록 포장합니다
   (`packaging.jniLibs.useLegacyPackaging = true`). 그래서 APK 안 `.so` 가 차지하는 크기가 큽니다.
