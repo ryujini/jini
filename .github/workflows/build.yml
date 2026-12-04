@@ -22,9 +22,6 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Android SDK
-        uses: android-actions/setup-android@v3
-
       - name: Gradle 캐시
         uses: actions/cache@v4
         with:
@@ -35,7 +32,7 @@ jobs:
           restore-keys: gradle-${{ runner.os }}-
 
       - name: 단위 테스트
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest
+        run: chmod +x gradlew && ./gradlew --no-daemon --stacktrace testDebugUnitTest
 
       - name: lint
         run: ./gradlew --no-daemon --stacktrace lintDebug
