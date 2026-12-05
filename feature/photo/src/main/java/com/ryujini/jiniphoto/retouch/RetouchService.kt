@@ -4,14 +4,11 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
-import android.graphics.Bitmap
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.ServiceCompat
 import com.ryujini.jiniphoto.R
-import com.ryujini.jiniphoto.engine.OnDeviceEditor
 import java.io.File
-import kotlinx.coroutines.runBlocking
 
 /**
  * 보정을 **백그라운드(포그라운드 서비스)** 에서 처리하는 일꾼.
@@ -39,9 +36,6 @@ class RetouchService : Service() {
         val quality = intent?.getStringExtra(EXTRA_QUALITY)
             ?.let { name -> runCatching { RetouchQuality.valueOf(name) }.getOrNull() }
             ?: RetouchQuality.HQ
-        // v1.0.6 — 인물 보정 단추를 한 번 누르면 자동 원클릭 보정(잡티·수염·얼굴선·체형)을
-        // 먼저 돌리고, 이어서 기존 단계별(슬라이더) 보정이 그 위에 얹힙니다.
-        val autoPortrait = intent?.getBooleanExtra(EXTRA_AUTO, true) ?: true
         if (intent?.action != ACTION_START || sourcePath.isNullOrBlank() || settings == null) {
             finishQuietly()
             RetouchJobUi.failed(sourcePath.orEmpty(), getString(R.string.retouch_failed_source))
@@ -63,7 +57,7 @@ class RetouchService : Service() {
         )
         RetouchJobUi.running(getString(R.string.working_studio_retouch), sourcePath)
 
-        val worker = Thread { process(sourcePath, settings, quality, autoPortrait) }
+        val worker = Thread { process(sourcePath, settings, quality) }
         worker.name = "retouch-job"
         worker.isDaemon = true
         thread = worker
@@ -72,7 +66,7 @@ class RetouchService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun process(sourcePath: String, settings: RetouchSettings, quality: RetouchQuality, autoPortrait: Boolean) {
+    private fun process(sourcePath: String, settings: RetouchSettings, quality: RetouchQuality) {
         var summary = ""
         try {
             val source = RetouchStore.read(File(sourcePath))
@@ -81,31 +75,9 @@ class RetouchService : Service() {
             }
             val enhancer = StudioPortraitEnhancer(applicationContext)
             var lastNote = 0L
-
-            // 1) 원클릭 자동 보정 — 잡티 → 수염 자국 → 얼굴선 → 체형.
-            val autoDone = if (autoPortrait) {
-                RetouchJobUi.running(getString(R.string.working_auto_portrait), sourcePath)
-                RetouchNotifications.show(
-                    this,
-                    RetouchNotifications.ID_PROGRESS,
-                    RetouchNotifications.progress(this, getString(R.string.working_auto_portrait))
-                )
-                runAutoPortrait(source, settings, quality)
-            } else {
-                null
-            }
-            if (autoDone != null) {
-                RetouchJobUi.running(getString(R.string.working_studio_retouch), sourcePath)
-                RetouchNotifications.show(
-                    this,
-                    RetouchNotifications.ID_PROGRESS,
-                    RetouchNotifications.progress(this, getString(R.string.working_studio_retouch))
-                )
-            }
-
             val result = try {
                 enhancer.enhance(
-                    source = autoDone ?: source,
+                    source = source,
                     settings = settings,
                     quality = quality,
                     progress = { message ->
@@ -154,33 +126,6 @@ class RetouchService : Service() {
         }
     }
 
-    /**
-     * 원클릭 인물 보정(ML Kit)을 돌려 결과 비트맵을 돌려 줍니다.
-     *
-     * 잡티 제거 → 수염 자국 정리 → 얼굴선 슬림 → 체형 슬림을 한 번에 처리합니다.
-     * 슬라이더가 '피부만 깔끔'(윤곽 그대로)이면 슬림은 건너뜁니다.
-     * ML Kit 이 없거나 실패하면 null 을 돌려 주고, 기존 단계별 보정만 이어집니다.
-     */
-    private fun runAutoPortrait(source: Bitmap, settings: RetouchSettings, quality: RetouchQuality): Bitmap? {
-        val pipeline = AutoPortraitPipeline()
-        return try {
-            val work = OnDeviceEditor.workCopy(source, maxDimFor(quality))
-            val auto = runBlocking {
-                pipeline.processAllInOne(
-                    source = work,
-                    slimStrength = if (settings.warpsNothing) 0f else AutoPortraitPipeline.DEFAULT_SLIM,
-                    blemishStrength = ((settings.fineMix + settings.broadMix) / 2f).coerceIn(0.2f, 0.8f),
-                    shaveStrength = AutoPortraitPipeline.DEFAULT_SHAVE,
-                )
-            }
-            auto.retouchedBitmap
-        } catch (t: Throwable) {
-            null
-        } finally {
-            runCatching { pipeline.close() }
-        }
-    }
-
     private fun fail(sourcePath: String, message: String) {
         RetouchJobUi.failed(sourcePath, message)
         if (!RetouchJobUi.appVisible) {
@@ -222,7 +167,6 @@ class RetouchService : Service() {
         private const val ACTION_START = "com.ryujini.jiniphoto.retouch.action.START"
         private const val EXTRA_SETTINGS = "settings"
         private const val EXTRA_QUALITY = "quality"
-        private const val EXTRA_AUTO = "auto_portrait"
 
         /** 백그라운드 보정은 화질 위주로: 고퀄리티일 때 처리용 사본의 긴 변. */
         const val BACKGROUND_MAX_DIM = 2048

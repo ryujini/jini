@@ -70,7 +70,6 @@
     <string name="shared">공유할 사진을 준비했어요</string>
 
     <string name="working_studio_retouch">폰에서 스튜디오 보정 중…</string>
-    <string name="working_auto_portrait">자동 인물 보정 중 (잡티·수염·얼굴선·체형)…</string>
     <string name="working_ocr">글자를 읽고 있어요…</string>
 
     <string name="studio_no_face">얼굴을 찾지 못했어요. 얼굴이 크게 나온 사진으로 다시 시도해 주세요.</string>
