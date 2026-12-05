@@ -1,17 +1,22 @@
 package com.jinisoft.jini.jolraman.ui
 
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import com.jinisoft.jini.jolraman.engine.EnhanceLook
+import com.jinisoft.jini.jolraman.engine.EnhanceTier
 import com.jinisoft.jini.jolraman.engine.Job
 import com.jinisoft.jini.jolraman.engine.MonsterKind
 import com.jinisoft.jini.jolraman.engine.NpcRole
 import com.jinisoft.jini.jolraman.engine.Tendency
+import com.jinisoft.jini.jolraman.engine.WeaponLook
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
@@ -76,7 +81,12 @@ fun DrawScope.drawStickman(
     attack: Float,
     hitFlash: Boolean,
     facingLeft: Boolean,
-    alpha: Float = 1f
+    alpha: Float = 1f,
+    /** 든 무기의 강화 수치. 오를수록 길고 두껍고 화려해집니다. */
+    weaponLevel: Int = 0,
+    /** 걸친 갑옷의 강화 수치. 방어 오라가 생깁니다. */
+    armorLevel: Int = 0,
+    timeMs: Long = 0
 ) {
     val body = if (hitFlash) Color(0xFFFF8080) else Color(0xFFF4EFE6)
     val accent = GameColors.job(job)
@@ -96,6 +106,9 @@ fun DrawScope.drawStickman(
         topLeft = Offset(cx - height * 0.20f, groundY - height * 0.035f),
         size = Size(height * 0.40f, height * 0.09f)
     )
+
+    // 갑옷 오라(몸 뒤). 은빛 → 푸른빛 → 황금빛 → 신화.
+    drawArmorAura(cx, groundY, height, armorLevel, timeMs)
 
     val hip = Offset(cx, hipY - bob)
     val shoulder = Offset(cx, shoulderY - bob)
@@ -145,11 +158,18 @@ fun DrawScope.drawStickman(
                 close()
             }
             drawPath(p, GameColors.Gold)
-            // 검
-            val swordStart = rightArmEnd
-            val tip = Offset(swordStart.x + dir * height * 0.28f, swordStart.y - height * 0.34f + attackAngle * height * 0.1f)
-            drawLine(Color(0xFFD8DEE6), swordStart, tip, stroke * 0.65f, StrokeCap.Round)
-            drawLine(accent, swordStart, Offset((swordStart.x + tip.x) / 2, (swordStart.y + tip.y) / 2), stroke * 0.35f, StrokeCap.Round)
+            // 검(강화 수치에 따라 커지고 빛납니다)
+            drawSwordWeapon(
+                level = weaponLevel,
+                hand = rightArmEnd,
+                dir = dir,
+                height = height,
+                attackAngle = attackAngle,
+                stroke = stroke,
+                timeMs = timeMs,
+                reach = 0.28f,
+                rise = 0.34f
+            )
         }
         Job.KNIGHT -> {
             // 투구
@@ -162,14 +182,30 @@ fun DrawScope.drawStickman(
                 size = Size(headR * 2.1f, headR * 2.0f)
             )
             drawLine(accent, Offset(headCenter.x, headCenter.y - headR), Offset(headCenter.x, headCenter.y + headR * 0.2f), stroke * 0.5f)
-            // 방패
+            // 방패(갑옷 강화 수치가 오르면 테두리가 빛납니다)
             val shieldCenter = Offset(cx - dir * height * 0.16f, shoulder.y + height * 0.12f)
-            drawRoundRectShield(shieldCenter, height * 0.14f, GameColors.Gold.copy(alpha = 0.9f))
-            // 검
-            val swordStart = rightArmEnd
-            val tip = Offset(swordStart.x + dir * height * 0.30f, swordStart.y - height * 0.30f + attackAngle * height * 0.16f)
-            drawLine(Color(0xFFE6EBF1), swordStart, tip, stroke * 0.7f, StrokeCap.Round)
-            drawLine(GameColors.Gold, swordStart, Offset(swordStart.x + dir * 4f, swordStart.y - 4f), stroke)
+            val rim = EnhanceLook.armor(armorLevel)
+            drawRoundRectShield(
+                shieldCenter,
+                height * 0.14f * (1f + 0.02f * armorLevel.coerceAtMost(10)),
+                if (rim.tier == EnhanceTier.PLAIN) {
+                    GameColors.Gold.copy(alpha = 0.9f)
+                } else {
+                    tierColor(rim.auraArgb, rim.rainbow, timeMs).copy(alpha = 0.95f)
+                }
+            )
+            // 검(강화 수치에 따라 커지고 빛납니다)
+            drawSwordWeapon(
+                level = weaponLevel,
+                hand = rightArmEnd,
+                dir = dir,
+                height = height,
+                attackAngle = attackAngle,
+                stroke = stroke,
+                timeMs = timeMs,
+                reach = 0.30f,
+                rise = 0.30f
+            )
         }
         Job.ELF -> {
             // 망토
@@ -180,18 +216,16 @@ fun DrawScope.drawStickman(
                 close()
             }
             drawPath(cloak, Color(0xFF3D6B48))
-            // 활
-            val bowX = cx + dir * height * 0.20f
-            drawArc(
-                color = Color(0xFFC8A464),
-                startAngle = if (dir > 0) 280f else 80f,
-                sweepAngle = 160f,
-                useCenter = false,
-                topLeft = Offset(bowX - height * 0.13f, shoulder.y - height * 0.22f),
-                size = Size(height * 0.26f, height * 0.44f),
-                style = Stroke(stroke * 0.55f)
+            // 활(강화 수치에 따라 커지고 빛납니다)
+            drawBowWeapon(
+                level = weaponLevel,
+                cx = cx,
+                shoulder = shoulder,
+                height = height,
+                stroke = stroke,
+                dir = dir,
+                timeMs = timeMs
             )
-            drawLine(Color(0xFFEDE7D8), Offset(bowX, shoulder.y - height * 0.2f), Offset(bowX, shoulder.y + height * 0.2f), stroke * 0.25f)
             // 귀(뾰족)
             val ear = Path().apply {
                 moveTo(headCenter.x - headR * 0.8f, headCenter.y - headR * 0.2f)
@@ -215,11 +249,18 @@ fun DrawScope.drawStickman(
                 topLeft = Offset(cx - headR * 1.5f, headCenter.y - headR * 0.8f),
                 size = Size(headR * 3f, headR * 0.3f)
             )
-            // 지팡이
-            val staffTop = Offset(cx + dir * height * 0.22f, shoulder.y - height * 0.30f)
-            val staffBottom = Offset(cx + dir * height * 0.18f, groundY - height * 0.04f)
-            drawLine(Color(0xFF7A5A3A), staffTop, staffBottom, stroke * 0.55f)
-            drawCircle(accent, height * 0.06f, Offset(staffTop.x, staffTop.y - height * 0.02f))
+            // 지팡이(강화 수치에 따라 길어지고 구슬이 빛납니다)
+            drawStaffWeapon(
+                level = weaponLevel,
+                cx = cx,
+                shoulder = shoulder,
+                groundY = groundY,
+                height = height,
+                stroke = stroke,
+                dir = dir,
+                timeMs = timeMs,
+                accent = accent
+            )
         }
     }
     // 피격 시 붉은 테두리
@@ -493,17 +534,337 @@ fun DrawScope.drawTendencyDot(x: Float, y: Float, r: Float, color: Color) {
     drawCircle(color, r, Offset(x, y))
 }
 
-/** 회전을 이용한 공격 궤적(휘두르는 효과). */
-fun DrawScope.drawSlash(cx: Float, cy: Float, radius: Float, startDeg: Float, color: Color) {
-    rotate(degrees = startDeg, pivot = Offset(cx, cy)) {
-        drawArc(
-            color = color,
-            startAngle = -50f,
-            sweepAngle = 100f,
-            useCenter = false,
-            topLeft = Offset(cx - radius, cy - radius),
-            size = Size(radius * 2, radius * 2),
-            style = Stroke(radius * 0.12f, cap = StrokeCap.Round)
+/** 등급 색. 전설은 시간에 따라 무지개빛으로 흐릅니다. */
+private fun tierColor(argb: Long, rainbow: Boolean, timeMs: Long): Color =
+    if (!rainbow) Color(argb) else Color.hsv(((timeMs / 18) % 360).toFloat(), 0.62f, 1f)
+
+/**
+ * 캐릭터가 든 검. [level] 이 오를수록 길고 두꺼워지고, 검신 색·오라·스파크가 단계별로 화려해집니다.
+ */
+private fun DrawScope.drawSwordWeapon(
+    level: Int,
+    hand: Offset,
+    dir: Float,
+    height: Float,
+    attackAngle: Float,
+    stroke: Float,
+    timeMs: Long,
+    reach: Float,
+    rise: Float
+) {
+    val look = EnhanceLook.weapon(level)
+    val blade = tierColor(look.bladeArgb, look.rainbow, timeMs)
+    val edge = tierColor(look.edgeArgb, look.rainbow, timeMs + 400)
+    val glow = tierColor(if (look.glowArgb == 0L) look.bladeArgb else look.glowArgb, look.rainbow, timeMs)
+    val tip = Offset(
+        hand.x + dir * height * reach * look.lengthScale,
+        hand.y - height * rise * look.lengthScale + attackAngle * height * 0.16f
+    )
+    val width = stroke * 0.70f * look.thicknessScale
+
+    // 강화 오라: 손잡이에서 퍼지는 빛 + 검신을 감싸는 빛줄기
+    if (look.glowAlpha > 0f && look.auraRadius > 0f) {
+        val r = height * (0.11f + look.auraRadius * 0.22f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(glow.copy(alpha = look.glowAlpha * 0.50f), Color.Transparent),
+                center = hand,
+                radius = r
+            ),
+            radius = r,
+            center = hand
         )
+        drawLine(glow.copy(alpha = look.glowAlpha * 0.50f), hand, tip, width * 3.6f, StrokeCap.Round)
+    }
+
+    // 손잡이·가드
+    drawLine(Color(0xFF5B4630), hand, Offset(hand.x - dir * height * 0.025f, hand.y + height * 0.03f), width * 1.2f, StrokeCap.Round)
+    drawLine(
+        GameColors.Gold,
+        Offset(hand.x - height * 0.030f, hand.y + height * 0.006f),
+        Offset(hand.x + height * 0.030f, hand.y - height * 0.006f),
+        width * 0.8f,
+        StrokeCap.Round
+    )
+
+    // 검신 + 날 하이라이트
+    drawLine(blade, hand, tip, width, StrokeCap.Round)
+    drawLine(edge.copy(alpha = 0.75f), hand, tip, width * 0.38f, StrokeCap.Round)
+
+    drawWeaponSparks(look, hand, tip, glow, height, timeMs)
+}
+
+/** 활. 강화가 오르면 활대가 길어지고 빛나는 화살이 붙습니다. */
+private fun DrawScope.drawBowWeapon(
+    level: Int,
+    cx: Float,
+    shoulder: Offset,
+    height: Float,
+    stroke: Float,
+    dir: Float,
+    timeMs: Long
+) {
+    val look = EnhanceLook.weapon(level)
+    val scale = look.lengthScale
+    val bow = if (level >= 5) tierColor(look.bladeArgb, look.rainbow, timeMs) else Color(0xFFC8A464)
+    val string = tierColor(look.edgeArgb, look.rainbow, timeMs)
+    val glow = tierColor(if (look.glowArgb == 0L) look.bladeArgb else look.glowArgb, look.rainbow, timeMs)
+    val bowX = cx + dir * height * 0.20f
+
+    if (look.glowAlpha > 0f) {
+        val r = height * (0.14f + look.auraRadius * 0.20f)
+        val center = Offset(bowX, shoulder.y)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(glow.copy(alpha = look.glowAlpha * 0.45f), Color.Transparent),
+                center = center,
+                radius = r
+            ),
+            radius = r,
+            center = center
+        )
+    }
+
+    drawArc(
+        color = bow,
+        startAngle = if (dir > 0) 280f else 80f,
+        sweepAngle = 160f,
+        useCenter = false,
+        topLeft = Offset(bowX - height * 0.13f * scale, shoulder.y - height * 0.22f * scale),
+        size = Size(height * 0.26f * scale, height * 0.44f * scale),
+        style = Stroke(stroke * 0.55f * look.thicknessScale)
+    )
+    drawLine(
+        string.copy(alpha = 0.9f),
+        Offset(bowX, shoulder.y - height * 0.20f * scale),
+        Offset(bowX, shoulder.y + height * 0.20f * scale),
+        stroke * 0.25f * look.thicknessScale
+    )
+    if (level > 0) {
+        val arrowTip = Offset(bowX + dir * height * (0.08f + 0.012f * level), shoulder.y)
+        drawLine(glow.copy(alpha = 0.5f), Offset(bowX, shoulder.y), arrowTip, stroke * 0.45f, StrokeCap.Round)
+        drawLine(string, Offset(bowX, shoulder.y), arrowTip, stroke * 0.20f, StrokeCap.Round)
+    }
+    drawWeaponSparks(look, Offset(bowX, shoulder.y - height * 0.2f), Offset(bowX, shoulder.y + height * 0.2f), glow, height, timeMs)
+}
+
+/** 지팡이. 강화가 오르면 길어지고 구슬이 커지며 빛이 돕니다. */
+private fun DrawScope.drawStaffWeapon(
+    level: Int,
+    cx: Float,
+    shoulder: Offset,
+    groundY: Float,
+    height: Float,
+    stroke: Float,
+    dir: Float,
+    timeMs: Long,
+    accent: Color
+) {
+    val look = EnhanceLook.weapon(level)
+    val scale = look.lengthScale
+    val staffTop = Offset(cx + dir * height * 0.22f, shoulder.y - height * 0.30f * scale)
+    val staffBottom = Offset(cx + dir * height * 0.18f, groundY - height * 0.04f)
+    val orb = if (level >= 5) tierColor(look.bladeArgb, look.rainbow, timeMs) else accent
+    val glow = tierColor(if (look.glowArgb == 0L) look.bladeArgb else look.glowArgb, look.rainbow, timeMs)
+    val orbCenter = Offset(staffTop.x, staffTop.y - height * 0.02f)
+    val orbR = height * 0.06f * (1f + 0.04f * level)
+
+    if (look.glowAlpha > 0f) {
+        val r = orbR + height * (0.06f + look.auraRadius * 0.22f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(glow.copy(alpha = look.glowAlpha * 0.60f), Color.Transparent),
+                center = orbCenter,
+                radius = r
+            ),
+            radius = r,
+            center = orbCenter
+        )
+    }
+
+    drawLine(
+        if (level >= 7) Color(0xFF4A3B6B) else Color(0xFF7A5A3A),
+        staffTop,
+        staffBottom,
+        stroke * 0.55f * look.thicknessScale
+    )
+    drawCircle(orb, orbR, orbCenter)
+    drawCircle(
+        tierColor(look.edgeArgb, look.rainbow, timeMs).copy(alpha = 0.85f),
+        orbR,
+        orbCenter,
+        style = Stroke(stroke * 0.20f)
+    )
+    // 구슬 주변을 도는 작은 별
+    val stars = look.sparks / 2
+    for (i in 0 until stars) {
+        val angle = timeMs / 700.0 + i * (PI * 2 / stars.coerceAtLeast(1))
+        val px = orbCenter.x + cos(angle).toFloat() * orbR * 1.9f
+        val py = orbCenter.y + sin(angle).toFloat() * orbR * 1.4f
+        drawCircle(glow.copy(alpha = 0.8f), height * 0.008f, Offset(px, py))
+    }
+}
+
+/** 검 주변에서 반짝이는 스파크. 등급이 높을수록 개수가 많습니다. */
+private fun DrawScope.drawWeaponSparks(
+    look: WeaponLook,
+    from: Offset,
+    to: Offset,
+    color: Color,
+    height: Float,
+    timeMs: Long
+) {
+    if (look.sparks <= 0) return
+    val dx = to.x - from.x
+    val dy = to.y - from.y
+    val len = kotlin.math.hypot(dx, dy).coerceAtLeast(0.001f)
+    val px = -dy / len
+    val py = dx / len
+    for (i in 0 until look.sparks) {
+        val frac = (0.12f + ((i * 0.37f) % 0.82f)).coerceAtMost(0.98f)
+        val wobble = sin(timeMs / 240.0 + i * 1.7).toFloat()
+        val offset = wobble * height * 0.016f + height * 0.006f * (i % 3)
+        val x = from.x + dx * frac + px * offset
+        val y = from.y + dy * frac + py * offset
+        val twinkle = sin(timeMs / 170.0 + i * 2.1).toFloat() * 0.5f + 0.5f
+        val alpha = (0.30f + twinkle * 0.70f) * look.glowAlpha.coerceAtLeast(0.30f)
+        drawCircle(color.copy(alpha = alpha), height * (0.006f + 0.004f * (i % 3)), Offset(x, y))
+    }
+}
+
+/** 갑옷 강화 오라: 은빛 → 푸른빛 → 황금빛 → 신화(무지개). */
+private fun DrawScope.drawArmorAura(cx: Float, groundY: Float, height: Float, level: Int, timeMs: Long) {
+    val look = EnhanceLook.armor(level)
+    if (look.auraAlpha <= 0f) return
+    val pulse = 0.80f + 0.20f * sin(timeMs / 430.0).toFloat()
+    val color = tierColor(look.auraArgb, look.rainbow, timeMs)
+    val r = height * (0.50f + 0.025f * level.coerceIn(0, 10))
+    val center = Offset(cx, groundY - height * 0.48f)
+    drawOval(
+        brush = Brush.radialGradient(
+            colors = listOf(color.copy(alpha = look.auraAlpha * pulse), Color.Transparent),
+            center = center,
+            radius = r
+        ),
+        topLeft = Offset(center.x - r, center.y - r * 0.95f),
+        size = Size(r * 2f, r * 1.9f)
+    )
+    drawOval(
+        color.copy(alpha = look.auraAlpha * 0.85f),
+        topLeft = Offset(cx - height * 0.24f, groundY - height * 0.055f),
+        size = Size(height * 0.48f, height * 0.11f),
+        style = Stroke(height * 0.011f)
+    )
+    for (i in 0 until look.sparks) {
+        val rise = ((timeMs * 0.0004 + i * 0.29) % 1.0).toFloat()
+        val angle = i * 2.399f
+        val x = cx + cos(angle).toFloat() * height * 0.20f
+        val y = groundY - height * (0.04f + rise * 0.55f)
+        drawCircle(color.copy(alpha = (1f - rise) * look.auraAlpha * 1.4f), height * 0.009f, Offset(x, y))
+    }
+}
+
+/** 강화 패널 미리보기용: 갑옷 판 + 방어 오라. */
+fun DrawScope.drawArmorShowcase(level: Int, cx: Float, groundY: Float, height: Float, timeMs: Long) {
+    val look = EnhanceLook.armor(level)
+    drawArmorAura(cx, groundY, height, level, timeMs)
+    val w = height * 0.46f
+    val h = height * 0.52f
+    val top = groundY - h - height * 0.06f
+    val plate = Path().apply {
+        moveTo(cx - w * 0.5f, top)
+        lineTo(cx + w * 0.5f, top)
+        lineTo(cx + w * 0.42f, top + h * 0.62f)
+        lineTo(cx, top + h)
+        lineTo(cx - w * 0.42f, top + h * 0.62f)
+        close()
+    }
+    drawPath(plate, Color(0xFF6E7683))
+    drawPath(
+        plate,
+        tierColor(look.rimArgb, look.rainbow, timeMs).copy(alpha = 0.90f),
+        style = Stroke(height * 0.028f)
+    )
+    // 가슴 문양
+    drawCircle(
+        tierColor(look.auraArgb, look.rainbow, timeMs).copy(alpha = 0.8f),
+        height * 0.035f,
+        Offset(cx, top + h * 0.42f)
+    )
+}
+
+/** 강화 패널 미리보기용: 캐릭터 없이 무기만 크게 그립니다. */
+fun DrawScope.drawWeaponShowcase(job: Job, level: Int, cx: Float, groundY: Float, height: Float, timeMs: Long) {
+    val thick = height * 0.055f
+    // 발치에 등급 빛을 깔아 미리보기를 밝힙니다.
+    val look = EnhanceLook.weapon(level)
+    if (look.glowAlpha > 0f) {
+        val glow = tierColor(if (look.glowArgb == 0L) look.bladeArgb else look.glowArgb, look.rainbow, timeMs)
+        val r = height * (0.42f + look.auraRadius * 0.20f)
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(glow.copy(alpha = look.glowAlpha * 0.35f), Color.Transparent),
+                center = Offset(cx, groundY - height * 0.45f),
+                radius = r
+            ),
+            topLeft = Offset(cx - r, groundY - height * 0.45f - r),
+            size = Size(r * 2f, r * 2f)
+        )
+    }
+    when (job) {
+        Job.ELF -> drawBowWeapon(level, cx, Offset(cx, groundY - height * 0.55f), height, thick, 1f, timeMs)
+        Job.WIZARD -> drawStaffWeapon(
+            level, cx, Offset(cx, groundY - height * 0.55f), groundY, height, thick, 1f, timeMs, GameColors.job(job)
+        )
+        else -> drawSwordWeapon(
+            level = level,
+            hand = Offset(cx - height * 0.32f, groundY - height * 0.22f),
+            dir = 1f,
+            height = height,
+            attackAngle = 0f,
+            stroke = thick,
+            timeMs = timeMs,
+            reach = 0.70f,
+            rise = 0.72f
+        )
+    }
+}
+
+/** 회전을 이용한 공격 궤적(휘두르는 효과). 강화 등급이 오르면 겹과 두께가 늘어납니다. */
+fun DrawScope.drawSlash(
+    cx: Float,
+    cy: Float,
+    radius: Float,
+    startDeg: Float,
+    color: Color,
+    widthScale: Float = 1f,
+    arcs: Int = 1,
+    edge: Color? = null
+) {
+    rotate(degrees = startDeg, pivot = Offset(cx, cy)) {
+        for (i in 0 until arcs.coerceAtLeast(1)) {
+            val shrink = 1f - i * 0.15f
+            val alpha = (0.75f - i * 0.16f).coerceAtLeast(0.10f)
+            drawArc(
+                color = color.copy(alpha = color.alpha * alpha),
+                startAngle = -50f + i * 6f,
+                sweepAngle = 100f - i * 8f,
+                useCenter = false,
+                topLeft = Offset(cx - radius * shrink, cy - radius * shrink),
+                size = Size(radius * 2f * shrink, radius * 2f * shrink),
+                style = Stroke(radius * 0.12f * widthScale * (1f - i * 0.15f), cap = StrokeCap.Round)
+            )
+        }
+        if (edge != null) {
+            drawArc(
+                color = edge.copy(alpha = 0.85f),
+                startAngle = -46f,
+                sweepAngle = 92f,
+                useCenter = false,
+                topLeft = Offset(cx - radius, cy - radius),
+                size = Size(radius * 2f, radius * 2f),
+                style = Stroke(radius * 0.04f * widthScale, cap = StrokeCap.Round)
+            )
+        }
     }
 }

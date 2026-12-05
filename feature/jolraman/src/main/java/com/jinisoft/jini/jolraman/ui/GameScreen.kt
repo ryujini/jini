@@ -240,8 +240,14 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                     game.panel = null
                     game.save()
                 },
-                onCommand = { command -> game.post(command); game.ui.intValue++ }
+                onCommand = { command -> game.post(command); game.ui.intValue++ },
+                onOpenPanel = { next -> game.panel = next }
             )
+        }
+
+        // 강화 성공·실패: 화면 전체가 금빛(또는 붉은빛)으로 번쩍이고 큰 글자가 뜹니다.
+        if (state.enhanceFlashMs > 0) {
+            EnhanceFlash(state, game.frame, Modifier.fillMaxSize())
         }
 
         if (state.dead) {

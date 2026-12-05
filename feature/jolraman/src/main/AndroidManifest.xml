@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 지니졸라맨(기능 모듈). application 속성·런처 필터·FileProvider 는 통합 앱(:app)이 가집니다.
+
+     v1.0.13 에서 이 파일이 없어 최종 APK 매니페스트에 MainActivity 가 선언되지 않았고,
+     홈에서 지니졸라맨을 열면 ActivityNotFoundException(GitHub Issue #1)이 났습니다. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 게임 화면은 가로·세로를 고정하고 화면이 꺼지지 않게 합니다(창 플래그는 MainActivity 가 켭니다). -->
+    <application>
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.JiniJolraman" />
+    </application>
+
+</manifest>

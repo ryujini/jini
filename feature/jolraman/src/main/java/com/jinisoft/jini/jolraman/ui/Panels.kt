@@ -1,5 +1,6 @@
 package com.jinisoft.jini.jolraman.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +28,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -41,15 +45,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.jolraman.engine.EnhanceLook
+import com.jinisoft.jini.jolraman.engine.EnhanceTier
 import com.jinisoft.jini.jolraman.engine.Enhancement
 import com.jinisoft.jini.jolraman.engine.GameCommand
 import com.jinisoft.jini.jolraman.engine.GameState
 import com.jinisoft.jini.jolraman.engine.ItemCatalog
 import com.jinisoft.jini.jolraman.engine.ItemCategory
 import com.jinisoft.jini.jolraman.engine.ItemStack
+import com.jinisoft.jini.jolraman.engine.Items
 import com.jinisoft.jini.jolraman.engine.Job
 import com.jinisoft.jini.jolraman.engine.Shop
 import com.jinisoft.jini.jolraman.engine.StatKind
+import kotlinx.coroutines.delay
 
 enum class GamePanel { INVENTORY, SHOP, ENHANCE, STATS, WAREHOUSE, HELP }
 
@@ -58,7 +66,8 @@ fun PanelOverlay(
     panel: GamePanel,
     state: GameState,
     onClose: () -> Unit,
-    onCommand: (GameCommand) -> Unit
+    onCommand: (GameCommand) -> Unit,
+    onOpenPanel: (GamePanel) -> Unit = {}
 ) {
     Box(
         Modifier
@@ -84,9 +93,9 @@ fun PanelOverlay(
                 onClose = onClose
             ) {
                 when (panel) {
-                    GamePanel.INVENTORY -> InventoryPanel(state, onCommand)
-                    GamePanel.SHOP -> ShopPanel(state, onCommand)
-                    GamePanel.ENHANCE -> EnhancePanel(state, onCommand)
+                    GamePanel.INVENTORY -> InventoryPanel(state, onCommand, onOpenPanel)
+                    GamePanel.SHOP -> ShopPanel(state, onCommand, onOpenPanel)
+                    GamePanel.ENHANCE -> EnhancePanel(state, onCommand, onOpenPanel)
                     GamePanel.STATS -> StatsPanel(state, onCommand)
                     GamePanel.WAREHOUSE -> WarehousePanel(state, onCommand)
                     GamePanel.HELP -> HelpPanel()
@@ -170,7 +179,7 @@ private fun ItemRow(
 typealias RowScopeContent = @Composable () -> Unit
 
 @Composable
-private fun InventoryPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
+private fun InventoryPanel(state: GameState, onCommand: (GameCommand) -> Unit, onOpenPanel: (GamePanel) -> Unit) {
     Column(Modifier.fillMaxSize()) {
         SectionLabel("착용 중")
         val equipment = state.equipment
@@ -189,7 +198,16 @@ private fun InventoryPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
                 Modifier.fillMaxWidth().padding(vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("$slotName · ${stack.name}", color = HudColors.Text, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                Text(
+                    "$slotName · ${stack.name}",
+                    color = if (stack.enhance > 0) Color(EnhanceLook.weapon(stack.enhance).edgeArgb) else HudColors.Text,
+                    fontSize = 12.sp,
+                    modifier = Modifier.weight(1f)
+                )
+                if (Enhancement.canEnhance(stack)) {
+                    GameButton("강화", { onOpenPanel(GamePanel.ENHANCE) }, accent = Color(0xFFE07A3A))
+                    Spacer(Modifier.width(4.dp))
+                }
                 GameButton("벗기", { onCommand(GameCommand.Unequip(stack.def.category)) })
             }
         }
@@ -200,6 +218,10 @@ private fun InventoryPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
         LazyColumn(Modifier.weight(1f)) {
             items(state.inventory.slots.toList(), key = { it.uid }) { stack ->
                 ItemRow(stack) {
+                    if (Enhancement.canEnhance(stack)) {
+                        GameButton("강화", { onOpenPanel(GamePanel.ENHANCE) }, accent = Color(0xFFE07A3A))
+                        Spacer(Modifier.width(4.dp))
+                    }
                     if (stack.def.equippable) {
                         GameButton("장착", { onCommand(GameCommand.Equip(stack.uid)) })
                         Spacer(Modifier.width(4.dp))
@@ -216,7 +238,7 @@ private fun InventoryPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
 }
 
 @Composable
-private fun ShopPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
+private fun ShopPanel(state: GameState, onCommand: (GameCommand) -> Unit, onOpenPanel: (GamePanel) -> Unit) {
     var tab by remember { mutableStateOf(0) }
     Column(Modifier.fillMaxSize()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -226,6 +248,22 @@ private fun ShopPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
             Text("${state.player.adena} 아데나", color = HudColors.Gold, fontSize = 12.sp)
         }
         Spacer(Modifier.height(6.dp))
+        // 강화 주문서는 여기서 한 번에 사고, 바로 강화 창으로 갈 수 있게 합니다.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("강화 주문서", color = HudColors.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    "데이 ${state.inventory.countOf(Items.DAI_SCROLL)}장 · 젤 ${state.inventory.countOf(Items.ZEL_SCROLL)}장",
+                    color = HudColors.Muted, fontSize = 9.sp
+                )
+            }
+            GameButton("데이 +1", { onCommand(GameCommand.Buy(Items.DAI_SCROLL, 1)) }, accent = Color(0xFF6FC8FF))
+            Spacer(Modifier.width(4.dp))
+            GameButton("젤 +1", { onCommand(GameCommand.Buy(Items.ZEL_SCROLL, 1)) }, accent = Color(0xFF9BE08A))
+            Spacer(Modifier.width(4.dp))
+            GameButton("강화창", { onOpenPanel(GamePanel.ENHANCE) }, accent = Color(0xFFE07A3A), filled = true)
+        }
+        Spacer(Modifier.height(4.dp))
         if (tab == 0) {
             val stock = ItemCatalog.shopStock()
             LazyColumn(Modifier.weight(1f)) {
@@ -264,49 +302,235 @@ private fun ShopPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
     }
 }
 
+/**
+ * 대장장이 강화창.
+ *
+ * 장착 중인 무기·갑옷을 위에 크게 보여 주고, 가방 속 장비까지 한 화면에서
+ * 데이(무기)·젤(방어구) 주문서로 바로 강화할 수 있게 합니다.
+ * 강화 수치가 오를수록 미리보기 무기의 크기·색·오라가 실제 필드와 같게 변합니다.
+ */
 @Composable
-private fun EnhancePanel(state: GameState, onCommand: (GameCommand) -> Unit) {
+private fun EnhancePanel(state: GameState, onCommand: (GameCommand) -> Unit, onOpenPanel: (GamePanel) -> Unit) {
+    var tab by remember { mutableIntStateOf(0) }
+    val dai = state.inventory.countOf(Items.DAI_SCROLL)
+    val zel = state.inventory.countOf(Items.ZEL_SCROLL)
+    val weapon = state.equipment.weapon
+    val armor = state.equipment.armor
+
     Column(Modifier.fillMaxSize()) {
         Text(
             "+6 까지는 실패 없이 올라갑니다. +7 부터는 확률이며, 실패하면 장비가 증발합니다.",
             color = HudColors.Muted, fontSize = 10.sp
         )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "데이 주문서 ${state.inventory.countOf(com.jinisoft.jini.jolraman.engine.Items.DAI_SCROLL)}장 · " +
-                    "젤 주문서 ${state.inventory.countOf(com.jinisoft.jini.jolraman.engine.Items.ZEL_SCROLL)}장",
-            color = HudColors.Gold, fontSize = 11.sp
-        )
         Spacer(Modifier.height(6.dp))
-        val candidates = (state.equipment.all() + state.inventory.slots.filter { it.def.equippable })
+
+        // 장착 장비 미리보기 — 지금 강화 수치의 무기 크기·색·오라가 그대로 보입니다.
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            EquippedPreview(
+                title = "무기",
+                stack = weapon,
+                job = state.player.job,
+                modifier = Modifier.weight(1f)
+            )
+            EquippedPreview(
+                title = "갑옷",
+                stack = armor,
+                job = state.player.job,
+                modifier = Modifier.weight(1f)
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+
+        // 주문서 — 없으면 이 자리에서 바로 살 수 있습니다.
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            ScrollBadge("데이", dai, Color(0xFF6FC8FF))
+            Spacer(Modifier.width(4.dp))
+            GameButton("사기", { onCommand(GameCommand.Buy(Items.DAI_SCROLL, 1)) }, accent = Color(0xFF6FC8FF))
+            Spacer(Modifier.width(8.dp))
+            ScrollBadge("젤", zel, Color(0xFF9BE08A))
+            Spacer(Modifier.width(4.dp))
+            GameButton("사기", { onCommand(GameCommand.Buy(Items.ZEL_SCROLL, 1)) }, accent = Color(0xFF9BE08A))
+        }
+        Spacer(Modifier.height(6.dp))
+
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            GameButton("전체", { tab = 0 }, filled = tab == 0)
+            GameButton("무기", { tab = 1 }, filled = tab == 1)
+            GameButton("방어구", { tab = 2 }, filled = tab == 2)
+            Spacer(Modifier.weight(1f))
+            GameButton("상점", { onOpenPanel(GamePanel.SHOP) })
+        }
+        Spacer(Modifier.height(4.dp))
+
+        val equippedStacks = listOfNotNull(weapon, armor)
+        val bagStacks = state.inventory.slots.filter { it.def.equippable && Enhancement.canEnhance(it) }
+        val candidates = (equippedStacks + bagStacks).distinctBy { it.uid }
+            .filter { stack ->
+                when (tab) {
+                    1 -> stack.def.category == ItemCategory.WEAPON
+                    2 -> stack.def.category == ItemCategory.ARMOR
+                    else -> true
+                }
+            }
         if (candidates.isEmpty()) {
-            Text("강화할 무기·방어구가 없습니다.", color = HudColors.Muted, fontSize = 11.sp)
+            Text(
+                "강화할 장비가 없습니다. 상점에서 무기·갑옷을 사거나 몬스터를 잡아 보세요.",
+                color = HudColors.Muted, fontSize = 11.sp
+            )
         }
         LazyColumn(Modifier.weight(1f)) {
             items(candidates, key = { it.uid }) { stack ->
-                val scroll = Enhancement.scrollFor(stack)
-                val scrollCount = if (scroll != null) state.inventory.countOf(scroll) else 0
-                Column(
-                    Modifier.fillMaxWidth().padding(vertical = 4.dp)
-                        .clip(RoundedCornerShape(8.dp)).background(Color(0x1AFFFFFF))
-                        .padding(8.dp)
-                ) {
-                    Text("${stack.name} (${stack.def.name} +${stack.enhance})", color = HudColors.Text, fontSize = 12.sp)
-                    Text(
-                        Enhancement.describe(stack),
-                        color = if (Enhancement.isSafe(stack.enhance)) Color(0xFF9BE08A) else Color(0xFFFFB08A),
-                        fontSize = 10.sp
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    GameButton(
-                        label = if (scroll == null) "강화 불가" else "${ItemCatalog.def(scroll).name} 사용 ($scrollCount)",
-                        onClick = { onCommand(GameCommand.EnhanceItem(stack.uid)) },
-                        enabled = scroll != null && scrollCount > 0 && Enhancement.canEnhance(stack),
-                        filled = true
-                    )
-                }
+                EnhanceRow(state, stack, onCommand)
             }
         }
+    }
+}
+
+/** 장착 장비 한 칸: 미리보기 + 이름/+N/등급. */
+@Composable
+private fun EquippedPreview(title: String, stack: ItemStack?, job: Job, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0x22000000))
+            .border(1.dp, HudColors.PanelLine, RoundedCornerShape(10.dp))
+            .padding(6.dp)
+    ) {
+        Text(title, color = HudColors.Muted, fontSize = 9.sp)
+        if (stack == null) {
+            Box(Modifier.fillMaxWidth().height(64.dp), contentAlignment = Alignment.Center) {
+                Text("없음", color = HudColors.Muted, fontSize = 10.sp)
+            }
+            return@Column
+        }
+        if (stack.def.category == ItemCategory.WEAPON) {
+            AnimatedWeaponPreview(job, stack.enhance, Modifier.fillMaxWidth().height(64.dp))
+        } else {
+            val level = stack.enhance
+            AnimatedArmorPreview(level, Modifier.fillMaxWidth().height(64.dp))
+        }
+        Text(
+            "${stack.def.name} +${stack.enhance}",
+            color = HudColors.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            EnhanceLook.tierOf(stack.enhance).korean,
+            color = Color(EnhanceLook.weapon(stack.enhance).edgeArgb),
+            fontSize = 9.sp
+        )
+    }
+}
+
+@Composable
+private fun ScrollBadge(label: String, count: Int, color: Color) {
+    Text(
+        "$label $count",
+        color = if (count > 0) color else HudColors.Muted,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.Bold
+    )
+}
+
+/** 강화 후보 한 줄: 등급·능력치 변화·성공 확률/위험·바로 강화. */
+@Composable
+private fun EnhanceRow(state: GameState, stack: ItemStack, onCommand: (GameCommand) -> Unit) {
+    val scroll = Enhancement.scrollFor(stack)
+    val scrollCount = if (scroll != null) state.inventory.countOf(scroll) else 0
+    val level = stack.enhance
+    val safe = Enhancement.isSafe(level)
+    val maxed = !Enhancement.canEnhance(stack)
+    val equipped = state.equipment.all().any { it.uid == stack.uid }
+
+    Column(
+        Modifier.fillMaxWidth().padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(8.dp)).background(Color(0x1AFFFFFF))
+            .padding(8.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "${stack.def.name} +$level",
+                color = if (level > 0) Color(EnhanceLook.weapon(level).edgeArgb) else HudColors.Text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            Text(
+                if (equipped) "착용 중" else "가방",
+                color = HudColors.Muted, fontSize = 9.sp
+            )
+        }
+        Text(
+            "${EnhanceLook.tierOf(level).korean} · ${Enhancement.statsText(stack)}" +
+                    if (!maxed) "  →  ${Enhancement.statsText(stack, level + 1)}" else "",
+            color = HudColors.Muted, fontSize = 10.sp
+        )
+        Text(
+            Enhancement.describe(stack),
+            color = when {
+                maxed -> HudColors.Gold
+                safe -> Color(0xFF9BE08A)
+                else -> Color(0xFFFFB08A)
+            },
+            fontSize = 10.sp
+        )
+        Spacer(Modifier.height(4.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            GameButton(
+                label = if (scroll == null) "강화 불가" else "${ItemCatalog.def(scroll).name} 사용 ($scrollCount)",
+                onClick = { onCommand(GameCommand.EnhanceItem(stack.uid)) },
+                enabled = scroll != null && scrollCount > 0 && !maxed,
+                filled = true
+            )
+            if (scroll != null && scrollCount <= 0 && !maxed) {
+                GameButton(
+                    label = "${ItemCatalog.def(scroll).name} 사기",
+                    onClick = { onCommand(GameCommand.Buy(scroll, 1)) },
+                    accent = Color(0xFFE07A3A)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedWeaponPreview(job: Job, level: Int, modifier: Modifier = Modifier) {
+    var time by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            time = System.currentTimeMillis()
+            delay(70)
+        }
+    }
+    Canvas(modifier) {
+        drawWeaponShowcase(
+            job = job,
+            level = level,
+            cx = size.width * 0.42f,
+            groundY = size.height * 0.96f,
+            height = size.height * 0.92f,
+            timeMs = time
+        )
+    }
+}
+
+@Composable
+private fun AnimatedArmorPreview(level: Int, modifier: Modifier = Modifier) {
+    var time by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            time = System.currentTimeMillis()
+            delay(70)
+        }
+    }
+    Canvas(modifier) {
+        drawArmorShowcase(
+            level = level,
+            cx = size.width * 0.5f,
+            groundY = size.height * 0.94f,
+            height = size.height * 0.86f,
+            timeMs = time
+        )
     }
 }
 
@@ -322,6 +546,14 @@ private fun StatsPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
         Text(
             "성향 ${state.tendency().korean} (${player.tendency}) · 처치 ${player.kills} · 사망 ${player.deaths}",
             color = GameColors.tendency(state.tendency()), fontSize = 11.sp
+        )
+        val weapon = state.equipment.weapon
+        val armor = state.equipment.armor
+        Text(
+            "무기 ${weapon?.let { "${it.def.name} +${it.enhance}" } ?: "없음"}" +
+                    "  ·  갑옷 ${armor?.let { "${it.def.name} +${it.enhance}" } ?: "없음"}",
+            color = if ((weapon?.enhance ?: 0) + (armor?.enhance ?: 0) > 0) HudColors.Gold else HudColors.Muted,
+            fontSize = 11.sp
         )
         Spacer(Modifier.height(8.dp))
         Text("남은 스탯 포인트 ${player.statPoints}", color = HudColors.Gold, fontSize = 12.sp)

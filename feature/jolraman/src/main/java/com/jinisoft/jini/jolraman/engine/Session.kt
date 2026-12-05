@@ -51,6 +51,13 @@ class GameState(
     var deathTimerMs: Long = 0
     var hitFlashMs: Long = 0
     var levelFlashMs: Long = 0
+
+    /** 강화 성공·실패 때 화면 전체를 물들이는 플래시. */
+    var enhanceFlashMs: Long = 0
+    var enhanceFlashText: String = ""
+    var enhanceFlashGood: Boolean = false
+    /** 방금 강화한 장비의 등급(플래시 색). */
+    var enhanceFlashArgb: Long = 0xFFE8C97A
     var autoPathTarget: Pair<Double, Double>? = null
 
     val monsters: MutableList<MonsterState> = ArrayList()
@@ -78,6 +85,12 @@ class GameState(
     fun tendency(): Tendency = Tendency.of(player.tendency)
 
     fun hasteActive(): Boolean = elapsedMs < hasteUntilMs
+
+    /** 지금 든 무기의 강화 수치(그림이 이 값을 따라 커지고 화려해집니다). */
+    fun weaponEnchantLevel(): Int = equipment.weapon?.enhance ?: 0
+
+    /** 지금 걸친 갑옷의 강화 수치(방어 오라). */
+    fun armorEnchantLevel(): Int = equipment.armor?.enhance ?: 0
 
     fun npcNear(maxDistance: Double = 2.2): Npc? =
         zone.npcs.minByOrNull { hypot(it.x - px, it.y - py) }
@@ -190,6 +203,7 @@ class OfflineWorldEngine(
         state.zoneCooldownMs = (state.zoneCooldownMs - dt).coerceAtLeast(0)
         state.hitFlashMs = (state.hitFlashMs - dt).coerceAtLeast(0)
         state.levelFlashMs = (state.levelFlashMs - dt).coerceAtLeast(0)
+        state.enhanceFlashMs = (state.enhanceFlashMs - dt).coerceAtLeast(0)
 
         for (command in transport.drain()) apply(command)
 
@@ -769,13 +783,40 @@ class OfflineWorldEngine(
             return
         }
         state.inventory.remove(scroll, 1)
+        val target = stack.def.category
+        val before = stack.enhance
         val result = Enhancement.attempt(stack, scroll, rng)
         state.log(result.message, if (result.destroyed) LogTone.BAD else LogTone.GOOD)
+        if (result.attempted && result.success) {
+            val tier = EnhanceLook.tierOf(result.level)
+            val color = if (target == ItemCategory.ARMOR) {
+                EnhanceLook.armor(result.level).auraArgb
+            } else {
+                EnhanceLook.weapon(result.level).edgeArgb
+            }
+            state.enhanceFlashMs = 1500
+            state.enhanceFlashText = "강화 성공!  +${result.level}  (${tier.korean})"
+            state.enhanceFlashGood = true
+            state.enhanceFlashArgb = color
+            if (tier == EnhanceTier.LEGEND) {
+                state.log("전설 등급! ${stack.name} — 무기가 눈부시게 빛납니다.", LogTone.LEVEL)
+            }
+        }
+        if (result.attempted && result.destroyed) {
+            state.enhanceFlashMs = 1800
+            state.enhanceFlashText = "강화 실패…  ${stack.def.name} +$before 증발"
+            state.enhanceFlashGood = false
+            state.enhanceFlashArgb = 0xFFC22A1C
+        }
         state.effect(
             if (result.destroyed) EffectKind.DAMAGE else EffectKind.LEVEL,
             state.px,
             state.py - 0.9,
-            if (result.destroyed) "증발…" else "+${result.level}",
+            when {
+                result.destroyed -> "증발…"
+                result.success -> "+${result.level}"
+                else -> "-"
+            },
             1400
         )
         if (result.destroyed) {

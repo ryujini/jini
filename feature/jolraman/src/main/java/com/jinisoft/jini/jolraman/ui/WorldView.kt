@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import com.jinisoft.jini.jolraman.engine.EffectKind
+import com.jinisoft.jini.jolraman.engine.EnhanceLook
 import com.jinisoft.jini.jolraman.engine.GameState
 import com.jinisoft.jini.jolraman.engine.MonsterKind
 import com.jinisoft.jini.jolraman.engine.MonsterMode
@@ -173,15 +174,29 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
                 moving = state.moving,
                 attack = if (swingActive) attack else 0f,
                 hitFlash = state.hitFlashMs > 0,
-                facingLeft = state.facingX < -0.05
+                facingLeft = state.facingX < -0.05,
+                weaponLevel = state.weaponEnchantLevel(),
+                armorLevel = state.armorEnchantLevel(),
+                timeMs = state.elapsedMs
             )
             if (swingActive) {
+                val look = EnhanceLook.weapon(state.weaponEnchantLevel())
+                val slashColor = if (look.rainbow) {
+                    Color.hsv(((state.elapsedMs / 18) % 360).toFloat(), 0.62f, 1f)
+                } else if (look.level > 0) {
+                    Color(look.edgeArgb)
+                } else {
+                    GameColors.job(job)
+                }
                 drawSlash(
                     x + if (state.facingX < 0) -tile * 0.25f else tile * 0.25f,
                     y - height * 0.55f,
-                    tile * 0.42f,
+                    tile * (0.40f + 0.012f * look.level),
                     if (state.facingX < 0) 160f else -20f,
-                    GameColors.job(job).copy(alpha = 0.55f)
+                    slashColor.copy(alpha = 0.55f),
+                    widthScale = look.slashWidthScale,
+                    arcs = look.slashArcs,
+                    edge = if (look.level >= 5) Color(look.bladeArgb).copy(alpha = 0.9f) else null
                 )
             }
             // 닉네임 + 성향 점

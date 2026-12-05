@@ -12,7 +12,9 @@ enum class EnhanceTarget(val korean: String) { WEAPON("무기"), ARMOR("방어�
 object Enhancement {
 
     const val SAFE_LIMIT = 6
-    const val MAX_LEVEL = 9
+
+    /** 전설(+9) 위로 한 단계 더, +10 까지 갈 수 있습니다. */
+    const val MAX_LEVEL = 10
 
     /** 지금 강화 수치에서 한 번 더 올릴 때의 성공 확률. */
     fun successChance(level: Int): Double = when {
@@ -20,6 +22,7 @@ object Enhancement {
         level == 6 -> 0.55
         level == 7 -> 0.40
         level == 8 -> 0.25
+        level == 9 -> 0.12
         else -> 0.0
     }
 
@@ -87,6 +90,26 @@ object Enhancement {
             else -> "+${level + 1} 시도 · 성공 ${(successChance(level) * 100).toInt()}% · 실패하면 증발"
         }
     }
+
+    /** 다음 한 단계가 주는 능력치(공격/방어) 1. 장비가 아니면 0. */
+    fun gainPerLevel(stack: ItemStack): Int = when (stack.def.category) {
+        ItemCategory.WEAPON, ItemCategory.ARMOR -> 1
+        else -> 0
+    }
+
+    /** 다음 단계의 능력치 표시: 롱소드면 "공격 9~13". */
+    fun statsText(stack: ItemStack, level: Int = stack.enhance): String = when (stack.def.category) {
+        ItemCategory.WEAPON -> buildString {
+            append("공격 ${stack.def.atkMin + level}~${stack.def.atkMax + level}")
+            if (stack.def.magic > 0) append(" · 마법 ${stack.def.magic + level}")
+        }
+        ItemCategory.ARMOR -> "방어 ${stack.def.ac + level}"
+        else -> "-"
+    }
+
+    /** 강화 한 번에 드는 주문서 이름. */
+    fun scrollName(stack: ItemStack): String =
+        scrollFor(stack)?.let { ItemCatalog.def(it).name } ?: "주문서 없음"
 }
 
 /** 잡화상·장비상의 사고팔기. 순수 로직이라 단위 테스트로 그대로 확인합니다. */

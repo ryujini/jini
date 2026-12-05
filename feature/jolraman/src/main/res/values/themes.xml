@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 지니졸라맨은 어두운 판이라, 화면이 뜨는 순간 흰 바탕이 번쩍이지 않게 검은 테마를 씁니다. -->
+    <style name="Theme.JiniJolraman" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/jolraman_night</item>
+        <item name="android:statusBarColor">@color/jolraman_night</item>
+        <item name="android:navigationBarColor">@color/jolraman_night</item>
+        <item name="android:colorAccent">#E8C97A</item>
+    </style>
+</resources>

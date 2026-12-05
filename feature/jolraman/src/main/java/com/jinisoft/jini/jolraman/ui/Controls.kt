@@ -33,7 +33,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -44,6 +48,9 @@ import com.jinisoft.jini.jolraman.engine.ItemCatalog
 import com.jinisoft.jini.jolraman.engine.Items
 import com.jinisoft.jini.jolraman.engine.LogTone
 import com.jinisoft.jini.jolraman.engine.Tendency
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 /** 리니지풍 어두운 패널 색. */
 object HudColors {
@@ -408,3 +415,85 @@ fun itemPriceLabel(itemId: String): String {
 }
 
 fun tendencyLabel(value: Int): String = Tendency.of(value).korean
+
+/**
+ * 강화 성공·실패 연출.
+ *
+ * 화면 전체가 등급 색(성공) 또는 붉은빛(증발)으로 번쩍이고, 퍼지는 빛고리·광선·큰 글자가 뜹니다.
+ * Canvas 가 매 프레임 그려 부드럽게 사라집니다.
+ */
+@Composable
+fun EnhanceFlash(state: GameState, frame: androidx.compose.runtime.State<Int>, modifier: Modifier = Modifier) {
+    @Suppress("UNUSED_VARIABLE")
+    val tick = frame.value
+    val remain = state.enhanceFlashMs.coerceAtLeast(0)
+    val good = state.enhanceFlashGood
+    val base = if (good) Color(state.enhanceFlashArgb) else Color(0xFFFF4A3A)
+    val progress = (remain / if (good) 1500f else 1800f).coerceIn(0f, 1f)
+    val measurer = rememberTextMeasurer()
+    Canvas(modifier) {
+        val center = Offset(size.width / 2f, size.height * 0.36f)
+        val fade = progress * progress
+
+        // 1) 화면 전체를 물들이는 빛
+        drawRect(
+            Brush.radialGradient(
+                colors = listOf(
+                    base.copy(alpha = 0.34f * fade),
+                    base.copy(alpha = 0.10f * fade),
+                    Color.Transparent
+                ),
+                center = center,
+                radius = size.maxDimension * 0.85f
+            )
+        )
+
+        // 2) 퍼지는 이중 빛고리
+        val spread = 1f - progress
+        drawCircle(
+            color = base.copy(alpha = 0.55f * fade),
+            radius = size.minDimension * (0.18f + spread * 0.75f),
+            center = center,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2f + 10f * fade)
+        )
+        drawCircle(
+            color = Color(0xFFFFFFFF).copy(alpha = 0.30f * fade),
+            radius = size.minDimension * (0.10f + spread * 0.45f),
+            center = center,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1.5f + 4f * fade)
+        )
+
+        // 3) 회전하는 빛줄기
+        val rays = if (good) 10 else 6
+        for (i in 0 until rays) {
+            val angle = i * (PI * 2 / rays) + state.elapsedMs / 300.0
+            val inner = size.minDimension * (0.22f + spread * 0.30f)
+            val outer = inner + size.minDimension * (0.18f + 0.12f * fade)
+            drawLine(
+                color = base.copy(alpha = 0.34f * fade),
+                start = Offset(center.x + cos(angle).toFloat() * inner, center.y + sin(angle).toFloat() * inner),
+                end = Offset(center.x + cos(angle).toFloat() * outer, center.y + sin(angle).toFloat() * outer),
+                strokeWidth = 2.5f + 3f * fade
+            )
+        }
+
+        // 4) 큰 글자
+        if (state.enhanceFlashText.isNotEmpty()) {
+            val style = TextStyle(
+                color = if (good) Color(0xFFFFF3C4) else Color(0xFFFFD0C6),
+                fontSize = (if (good) 24f else 20f).sp,
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.Center
+            )
+            val layout = measurer.measure(AnnotatedString(state.enhanceFlashText), style)
+            val topLeft = Offset(center.x - layout.size.width / 2f, center.y - layout.size.height / 2f)
+            // 그림자 → 본문
+            drawText(
+                textLayoutResult = layout,
+                topLeft = Offset(topLeft.x + 2f, topLeft.y + 2f),
+                color = Color(0xCC000000).copy(alpha = 0.6f * fade)
+            )
+            drawText(textLayoutResult = layout, topLeft = topLeft, color = style.color.copy(alpha = fade))
+        }
+    }
+}

@@ -51,7 +51,10 @@ class EnhancementTest {
         assertEquals(0.55, Enhancement.successChance(6), 0.0001)
         assertTrue(Enhancement.successChance(7) < Enhancement.successChance(6))
         assertTrue(Enhancement.successChance(8) < Enhancement.successChance(7))
-        assertEquals(0.0, Enhancement.successChance(9), 0.0001)
+        // +9 도 도전할 수 있고(전설), 최대(+10)에서는 더 올릴 수 없습니다.
+        assertTrue(Enhancement.successChance(9) < Enhancement.successChance(8))
+        assertEquals(10, Enhancement.MAX_LEVEL)
+        assertEquals(0.0, Enhancement.successChance(Enhancement.MAX_LEVEL), 0.0001)
     }
 
     @Test
