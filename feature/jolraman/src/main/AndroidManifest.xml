@@ -5,6 +5,9 @@
      홈에서 지니졸라맨을 열면 ActivityNotFoundException(GitHub Issue #1)이 났습니다. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- 타격·치명타·레벨업·강화에 맞춰 진동을 울립니다(설정에서 끌 수 있음). -->
+    <uses-permission android:name="android.permission.VIBRATE" />
+
     <!-- 게임 화면은 가로·세로를 고정하고 화면이 꺼지지 않게 합니다(창 플래그는 MainActivity 가 켭니다). -->
     <application>
 
@@ -13,7 +16,7 @@
             android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|uiMode"
             android:exported="false"
             android:launchMode="singleTop"
-            android:screenOrientation="portrait"
+            android:screenOrientation="sensorLandscape"
             android:theme="@style/Theme.JiniJolraman" />
     </application>
 

@@ -146,6 +146,10 @@ class MonsterState(
     var respawnMs: Long = 0
     var chasing: Boolean = false
 
+    /** 맞았을 때 뒤로 밀려난 거리(그림에만 더해지고 실제 위치는 그대로). */
+    var knockX: Double = 0.0
+    var knockY: Double = 0.0
+
     val alive: Boolean get() = hp > 0
     val name: String get() = def.name
 }
@@ -158,8 +162,8 @@ class GroundItem(
     val itemId: String,
     var count: Int,
     val enhance: Int,
-    val x: Double,
-    val y: Double,
+    var x: Double,
+    var y: Double,
     var ageMs: Long = 0
 ) {
     val def: ItemDef get() = ItemCatalog.def(itemId)

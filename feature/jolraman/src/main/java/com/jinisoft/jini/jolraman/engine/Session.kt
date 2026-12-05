@@ -7,7 +7,7 @@ enum class LogTone { NORMAL, GOOD, BAD, LOOT, LEVEL }
 
 class LogEntry(val text: String, val tone: LogTone, val atMs: Long)
 
-enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL }
+enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL, SPARK, SHIELD, AOE, HEAL_CIRCLE }
 
 class Effect(
     val kind: EffectKind,
@@ -16,6 +16,12 @@ class Effect(
     val text: String,
     var ageMs: Long = 0,
     val lifeMs: Long = 900
+)
+
+/** 소리·진동 설정. 세이브에 적히고 상단 HUD 에서 켜고 끕니다. */
+class GameSettings(
+    var sound: Boolean = true,
+    var haptics: Boolean = true
 )
 
 /** 지금 게임 한 판의 모든 상태. UI 는 이 객체를 읽고, 엔진이 고칩니다. */
@@ -52,6 +58,20 @@ class GameState(
     var hitFlashMs: Long = 0
     var levelFlashMs: Long = 0
 
+    /** 화면 흔들림(치명타·강한 피격·강화 순간). */
+    var shakeMs: Long = 0
+    var shakeTotalMs: Long = 0
+    var shakePower: Float = 0f
+
+    /** HP 가 낮을 때 다시 경고 진동을 울리기까지 남은 시간. */
+    var lowHpWarnMs: Long = 0
+
+    /** 소리·진동 설정. 세이브 파일에 함께 저장됩니다. */
+    val settings: GameSettings = GameSettings()
+
+    /** 엔진이 알린 감각 신호. 화면이 매 프레임 비워 가며 소리·진동으로 냅니다. */
+    val cues: ArrayDeque<FxCue> = ArrayDeque()
+
     /** 강화 성공·실패 때 화면 전체를 물들이는 플래시. */
     var enhanceFlashMs: Long = 0
     var enhanceFlashText: String = ""
@@ -61,7 +81,16 @@ class GameState(
     var autoPathTarget: Pair<Double, Double>? = null
 
     val monsters: MutableList<MonsterState> = ArrayList()
-    val ground: MutableList<GroundItem> = ArrayList()
+
+    /**
+     * 존마다 바닥에 떨어진 물건을 따로 보관합니다.
+     * 던전에 두고 마을로 돌아갔다가 다시 오면 그 자리에 그대로 있습니다(이동·사망으로 사라지지 않음).
+     */
+    private val groundByZone: MutableMap<String, MutableList<GroundItem>> = LinkedHashMap()
+
+    val ground: MutableList<GroundItem>
+        get() = groundByZone.getOrPut(zoneId) { ArrayList() }
+
     val effects: MutableList<Effect> = ArrayList()
     val log: ArrayDeque<LogEntry> = ArrayDeque()
 
@@ -77,6 +106,51 @@ class GameState(
     fun effect(kind: EffectKind, x: Double, y: Double, text: String, lifeMs: Long = 900) {
         if (effects.size > 70) effects.removeAt(0)
         effects.add(Effect(kind, x, y, text, 0, lifeMs))
+    }
+
+    /** 소리·진동·화면 흔들림 신호를 쌓아 둡니다(화면이 가져갑니다). */
+    fun cue(cue: FxCue) {
+        if (cues.size < 32) cues.addLast(cue)
+    }
+
+    /** 쌓인 신호를 모두 넘겨주고 비웁니다. */
+    fun drainCues(): List<FxCue> {
+        if (cues.isEmpty()) return emptyList()
+        val copy = cues.toList()
+        cues.clear()
+        return copy
+    }
+
+    /** 화면 흔들림을 겁니다. 이미 세게 흔들리는 중이면 약한 흔들림은 무시합니다. */
+    fun shake(ms: Long, power: Float) {
+        if (ms <= 0L || power <= 0f) return
+        if (Shake.stronger(shakeMs, shakePower, ms, power)) {
+            shakeMs = ms
+            shakeTotalMs = ms
+            shakePower = power
+        }
+    }
+
+    /** 바닥에 물건을 떨어뜨립니다. 너무 많으면 오래된 것부터 정리합니다. */
+    fun dropItem(itemId: String, count: Int, enhance: Int = 0, x: Double, y: Double): GroundItem {
+        val items = ground
+        while (items.size >= Drops.MAX_PER_ZONE) items.removeAt(0)
+        val drop = GroundItem(nextId(), itemId, count, enhance, x, y)
+        items.add(drop)
+        return drop
+    }
+
+    /** 가까이 있는 바닥 아이템(줍기 버튼용). */
+    fun nearestGround(maxDistance: Double = 3.5): GroundItem? =
+        ground.filter { distanceTo(it.x, it.y) <= maxDistance }.minByOrNull { distanceTo(it.x, it.y) }
+
+    /** 세이브용: 존별로 떨어진 물건 전부. */
+    fun groundForSave(): List<Pair<String, GroundItem>> =
+        groundByZone.flatMap { (zoneId, items) -> items.map { zoneId to it } }
+
+    /** 세이브에서 바닥 아이템을 되살립니다. */
+    fun restoreGround(zoneId: String, item: GroundItem) {
+        groundByZone.getOrPut(zoneId) { ArrayList() }.add(item)
     }
 
     fun nextId(): Long = ++nextUid
@@ -109,7 +183,7 @@ class GameState(
 
     fun spawnZoneMonsters() {
         monsters.clear()
-        ground.clear()
+        // 바닥 아이템은 지우지 않습니다(존을 옮겨도 그 자리에 남습니다).
         for ((index, spawn) in zone.spawns.withIndex()) {
             monsters.add(MonsterState(nextId() + index, MonsterCatalog.byKind(spawn.kind), spawn.x, spawn.y))
         }
@@ -167,6 +241,9 @@ sealed interface GameCommand {
     data class Deposit(val uid: Long) : GameCommand
     data class Withdraw(val uid: Long) : GameCommand
     data object SaveNow : GameCommand
+
+    /** 가까이에 떨어진 물건을 한 번에 줍습니다. */
+    data object PickUpAll : GameCommand
 }
 
 /**
@@ -186,6 +263,10 @@ class OfflineWorldEngine(
 
     var onSaved: (() -> Unit)? = null
 
+    /** 줍는 소리·가방 꽉 참 안내가 너무 자주 나오지 않게 하는 시각(ms). */
+    private var nextPickupCueMs: Long = 0L
+    private var nextBagFullNoticeMs: Long = 0L
+
     init {
         state.spawnZoneMonsters()
         state.log("지니졸라맨에 오셨습니다. 조이스틱으로 움직이고 공격 버튼으로 싸우세요.", LogTone.GOOD)
@@ -204,6 +285,8 @@ class OfflineWorldEngine(
         state.hitFlashMs = (state.hitFlashMs - dt).coerceAtLeast(0)
         state.levelFlashMs = (state.levelFlashMs - dt).coerceAtLeast(0)
         state.enhanceFlashMs = (state.enhanceFlashMs - dt).coerceAtLeast(0)
+        state.shakeMs = (state.shakeMs - dt).coerceAtLeast(0)
+        state.lowHpWarnMs = (state.lowHpWarnMs - dt).coerceAtLeast(0)
 
         for (command in transport.drain()) apply(command)
 
@@ -215,10 +298,11 @@ class OfflineWorldEngine(
             if (state.attackHeld) playerAttackNearest()
             autoHunt(dt)
             regen(dt)
+            warnLowHp()
             checkPortal()
         }
         moveMonsters(dt)
-        pickUpLoot()
+        pickUpLoot(dt)
         ageEffects(dt)
         revision++
     }
@@ -293,6 +377,7 @@ class OfflineWorldEngine(
             GameCommand.Respawn -> revive()
             is GameCommand.Deposit -> deposit(command.uid)
             is GameCommand.Withdraw -> withdraw(command.uid)
+            GameCommand.PickUpAll -> pickUpAll()
             GameCommand.SaveNow -> onSaved?.invoke()
         }
     }
@@ -345,6 +430,7 @@ class OfflineWorldEngine(
         state.zoneCooldownMs = 2500
         state.autoPathTarget = null
         state.spawnZoneMonsters()
+        state.cue(Feedback.portal)
         state.log("${target.name}(으)로 이동했습니다.", LogTone.GOOD)
     }
 
@@ -372,6 +458,8 @@ class OfflineWorldEngine(
         state.attackCooldownMs = interval
         state.facingX = target.x - state.px
         state.facingY = target.y - state.py
+        // 휘두르는 소리는 맞고 빗나가는 것과 상관없이 늘 납니다.
+        state.cue(Feedback.swing)
         val outcome = Combat.playerAttack(state.player, state.equipment, target.def, rng)
         if (!outcome.hit) {
             state.effect(EffectKind.MISS, target.x, target.y - 0.4, "MISS", 700)
@@ -380,12 +468,30 @@ class OfflineWorldEngine(
         target.chasing = true
         target.hitFlashMs = 220
         target.hp -= outcome.damage
+        // 맞은 몬스터가 때린 방향으로 살짝 밀립니다.
+        val knock = Knockback.impulse(
+            state.px, state.py, target.x, target.y,
+            if (outcome.critical) 0.52 else 0.34
+        )
+        target.knockX = knock.first
+        target.knockY = knock.second
         state.effect(
             if (outcome.critical) EffectKind.CRIT else EffectKind.DAMAGE,
             target.x,
             target.y - 0.5,
-            if (outcome.critical) "${outcome.damage}!" else "${outcome.damage}"
+            if (outcome.critical) "CRITICAL! -${outcome.damage}" else "-${outcome.damage}"
         )
+        // 맞은 자리에 스파크가 튑니다(치명타는 더 크고 오래).
+        state.effect(
+            EffectKind.SPARK,
+            target.x,
+            target.y - 0.35,
+            "",
+            if (outcome.critical) 420 else 260
+        )
+        val hitCue = Feedback.hit(outcome.critical)
+        state.cue(hitCue)
+        state.shake(hitCue.shakeMs, hitCue.shakePower)
         if (state.player.job.ranged) {
             state.effect(EffectKind.SKILL, (state.px + target.x) / 2, (state.py + target.y) / 2, "▶", 260)
         }
@@ -399,22 +505,34 @@ class OfflineWorldEngine(
         target.chasing = false
         if (state.autoTargetUid == target.uid) state.autoTargetUid = null
 
-        val reward = Loot.roll(target.def, rng, state.nextUid)
-        state.player.adena += reward.adena
+        val reward = Loot.roll(target.def, rng)
+        // 아데나도 아이템처럼 바닥에 떨어집니다(가까이 가면 자석처럼 빨려 와 줍힙니다).
         if (reward.adena > 0) {
-            state.effect(EffectKind.LOOT, target.x, target.y - 0.9, "+${reward.adena} 아데나", 1100)
+            state.dropItem(
+                Items.ADENA,
+                reward.adena.toInt(),
+                x = target.x + rng.nextDouble() * 0.5 - 0.25,
+                y = target.y + rng.nextDouble() * 0.4 - 0.1
+            )
         }
         for (drop in reward.drops) {
-            // 바로 줍지 않고 땅에 떨어뜨립니다(가까이 가면 자동으로 줍습니다).
-            state.nextUid += 1
-            state.ground.add(
-                GroundItem(state.nextUid, drop.itemId, drop.count, drop.enhance, target.x + 0.25, target.y + 0.15)
+            state.dropItem(
+                drop.itemId,
+                drop.count,
+                drop.enhance,
+                x = target.x + rng.nextDouble() * 0.7 - 0.35,
+                y = target.y + rng.nextDouble() * 0.5 - 0.1
             )
+        }
+        if (reward.adena > 0 || reward.drops.isNotEmpty()) {
+            state.effect(EffectKind.SPARK, target.x, target.y - 0.3, "", 460)
         }
         val levels = Progression.addExp(state.player, target.def.exp.toLong())
         if (levels > 0) {
             state.levelFlashMs = 1600
             state.effect(EffectKind.LEVEL, state.px, state.py - 1.0, "LEVEL UP!", 1600)
+            state.cue(Feedback.levelUp)
+            state.shake(Feedback.levelUp.shakeMs, Feedback.levelUp.shakePower)
             state.log("레벨 업! Lv.${state.player.level} · 스탯 포인트 ${state.player.statPoints}", LogTone.LEVEL)
         }
         val before = state.tendency()
@@ -432,6 +550,8 @@ class OfflineWorldEngine(
     private fun moveMonsters(dt: Long) {
         for (monster in state.monsters) {
             monster.hitFlashMs = (monster.hitFlashMs - dt).coerceAtLeast(0)
+            monster.knockX = Knockback.decay(monster.knockX, dt)
+            monster.knockY = Knockback.decay(monster.knockY, dt)
             if (!monster.alive) {
                 monster.dyingMs = (monster.dyingMs - dt).coerceAtLeast(0)
                 monster.respawnMs -= dt
@@ -500,6 +620,9 @@ class OfflineWorldEngine(
         state.player.damage(outcome.damage)
         state.hitFlashMs = 180
         state.effect(EffectKind.DAMAGE, state.px, state.py - 0.6, "-${outcome.damage}")
+        state.effect(EffectKind.SPARK, state.px, state.py - 0.45, "", 230)
+        state.cue(Feedback.hurt)
+        state.shake(Feedback.hurt.shakeMs, Feedback.hurt.shakePower)
         if (state.player.hp <= 0) die()
     }
 
@@ -516,6 +639,8 @@ class OfflineWorldEngine(
         state.attackHeld = false
         state.autoHunt = false
         state.player.deaths++
+        state.cue(Feedback.death)
+        state.shake(Feedback.death.shakeMs, Feedback.death.shakePower)
         state.log("쓰러졌습니다… 잠시 뒤 마을에서 다시 시작합니다.", LogTone.BAD)
     }
 
@@ -598,34 +723,88 @@ class OfflineWorldEngine(
         }
     }
 
-    private fun pickUpLoot() {
+    /**
+     * 바닥 아이템: 떨어진 자리에 잠시 튀었다가, 마법처럼 가까이 오면 빨려 와 줍힙니다.
+     * 가방이 가득 차면 그 자리에 그대로 남습니다.
+     */
+    private fun pickUpLoot(dt: Long) {
         val iterator = state.ground.iterator()
         while (iterator.hasNext()) {
             val item = iterator.next()
+            item.ageMs += dt
             val distance = state.distanceTo(item.x, item.y)
-            if (distance <= 0.85) {
-                if (state.inventory.add(item.itemId, item.count, item.enhance)) {
-                    state.effect(EffectKind.LOOT, item.x, item.y - 0.4, "+${item.def.name}", 900)
-                    state.log("${item.def.name} ${if (item.count > 1) "${item.count}개 " else ""}획득", LogTone.LOOT)
-                    iterator.remove()
-                } else if (distance <= 0.85) {
-                    // 가방이 가득 차면 줍지 않고 그대로 둡니다(한 번만 알림).
-                    if (state.elapsedMs % 5000 < 100) {
-                        state.log("가방이 가득 찼습니다. 상인에게 팔거나 창고에 맡기세요.", LogTone.BAD)
-                    }
-                }
+            if (distance > Drops.MAGNET_RADIUS) continue
+            if (distance > Drops.PICKUP_RADIUS) {
+                Drops.magnetize(item, state.px, state.py, dt)
+                continue
             }
+            if (collect(item)) iterator.remove()
         }
     }
 
-    private fun ageEffects(dt: Long) {
-        val iterator = state.effects.iterator()
-        while (iterator.hasNext()) {
-            val effect = iterator.next()
-            effect.ageMs += dt
-            if (effect.kind != EffectKind.LEVEL) effect.y -= dt * 0.0004
-            if (effect.ageMs >= effect.lifeMs) iterator.remove()
+    /** 아이템 하나를 실제로 줍습니다. 가방이 가득 차면 false. */
+    private fun collect(item: GroundItem): Boolean {
+        if (item.itemId == Items.ADENA) {
+            state.player.adena += item.count.toLong()
+            state.effect(EffectKind.LOOT, item.x, item.y - 0.35, "+${item.count} 아데나", 1000)
+            state.log("아데나 ${item.count} 획득", LogTone.LOOT)
+            cuePickup()
+            return true
         }
+        if (!state.inventory.add(item.itemId, item.count, item.enhance)) {
+            // 가방이 가득 차면 줍지 않고 그대로 둡니다(같은 안내가 쏟아지지 않게 5초에 한 번).
+            if (state.elapsedMs >= nextBagFullNoticeMs) {
+                nextBagFullNoticeMs = state.elapsedMs + 5_000
+                state.log("가방이 가득 찼습니다. 상인에게 팔거나 창고에 맡기세요.", LogTone.BAD)
+            }
+            return false
+        }
+        val countText = if (item.count > 1) " ${item.count}개" else ""
+        state.effect(EffectKind.LOOT, item.x, item.y - 0.4, "+${item.def.name}", 900)
+        state.log("${item.def.name}$countText 획득", LogTone.LOOT)
+        cuePickup()
+        return true
+    }
+
+    /** 줍기 버튼: 3.5타일 안의 물건을 한 번에 줍습니다. */
+    private fun pickUpAll() {
+        if (state.dead) return
+        var picked = 0
+        var left = 0
+        val iterator = state.ground.iterator()
+        while (iterator.hasNext()) {
+            val item = iterator.next()
+            if (state.distanceTo(item.x, item.y) > 3.5) continue
+            if (collect(item)) {
+                iterator.remove()
+                picked++
+            } else {
+                left++
+            }
+        }
+        when {
+            picked > 0 -> state.log("바닥의 물건 ${picked}개를 주웠습니다.", LogTone.LOOT)
+            left > 0 -> Unit // 가방이 가득 찼다는 안내는 collect 가 이미 했습니다.
+            else -> state.log("주울 물건이 없습니다.", LogTone.NORMAL)
+        }
+    }
+
+    /** 줍는 소리가 한꺼번에 겹치지 않게 아주 짧게 제한합니다. */
+    private fun cuePickup() {
+        if (state.elapsedMs < nextPickupCueMs) return
+        nextPickupCueMs = state.elapsedMs + 70
+        state.cue(Feedback.pickup)
+    }
+
+    /** HP 가 25% 이하로 떨어지면 가끔 짧은 경고 진동을 울립니다. */
+    private fun warnLowHp() {
+        if (state.player.hpRatio() > 0.25f || state.lowHpWarnMs > 0) return
+        state.lowHpWarnMs = 7_000
+        state.cue(Feedback.warning)
+    }
+
+    private fun ageEffects(dt: Long) {
+        Floating.age(state.effects, dt)
     }
 
     // ------------------------------------------------------------------ 아이템·스킬
@@ -652,6 +831,7 @@ class OfflineWorldEngine(
         }
         state.inventory.remove(itemId, 1)
         state.actionCooldownMs = 700
+        state.cue(Feedback.potion)
         when {
             def.heal > 0 -> {
                 state.player.heal(def.heal)
@@ -661,6 +841,8 @@ class OfflineWorldEngine(
             def.hasteMs > 0 -> {
                 state.hasteUntilMs = state.elapsedMs + def.hasteMs
                 state.effect(EffectKind.HEAL, state.px, state.py - 0.7, "HASTE")
+                state.effect(EffectKind.SHIELD, state.px, state.py - 0.45, "", 900)
+                state.effect(EffectKind.HEAL_CIRCLE, state.px, state.py, "", 1_100)
                 state.log("${def.name} 사용 · 이동·공격 속도 상승", LogTone.GOOD)
             }
         }
@@ -679,6 +861,7 @@ class OfflineWorldEngine(
         state.py = 27.5
         state.zoneCooldownMs = 2000
         state.spawnZoneMonsters()
+        state.cue(Feedback.portal)
         state.log("귀환 주문서로 마을에 돌아왔습니다.", LogTone.GOOD)
     }
 
@@ -692,6 +875,7 @@ class OfflineWorldEngine(
         state.px = x
         state.py = y
         state.zoneCooldownMs = 1500
+        state.cue(Feedback.portal)
         state.log("순간이동 주문서로 ${state.zone.name} 안에서 자리를 옮겼습니다.", LogTone.GOOD)
     }
 
@@ -712,7 +896,11 @@ class OfflineWorldEngine(
         target.chasing = true
         target.hitFlashMs = 260
         state.effect(EffectKind.SKILL, (state.px + target.x) / 2, (state.py + target.y) / 2, "🔥", 380)
-        state.effect(EffectKind.CRIT, target.x, target.y - 0.5, "$damage")
+        state.effect(EffectKind.AOE, target.x, target.y, "", 620)
+        state.effect(EffectKind.CRIT, target.x, target.y - 0.5, "-$damage")
+        state.effect(EffectKind.SPARK, target.x, target.y - 0.35, "", 360)
+        state.cue(Feedback.fireball)
+        state.shake(Feedback.fireball.shakeMs, Feedback.fireball.shakePower)
         state.log("파이어볼! ${target.def.name} 에게 $damage 피해", LogTone.NORMAL)
         if (target.hp <= 0) killMonster(target)
     }
@@ -728,6 +916,10 @@ class OfflineWorldEngine(
         state.player.heal(amount)
         state.attackCooldownMs = 700
         state.effect(EffectKind.HEAL, state.px, state.py - 0.8, "+$amount")
+        // 힐·버프: 몸을 감싸는 푸른 육각형 방어막과 초록 힐링 마법진.
+        state.effect(EffectKind.SHIELD, state.px, state.py - 0.45, "", 900)
+        state.effect(EffectKind.HEAL_CIRCLE, state.px, state.py, "", 1_100)
+        state.cue(Feedback.heal)
         state.log("힐! HP +$amount", LogTone.GOOD)
     }
 
@@ -785,8 +977,22 @@ class OfflineWorldEngine(
         state.inventory.remove(scroll, 1)
         val target = stack.def.category
         val before = stack.enhance
+        // 주문서를 바르는 순간의 긴장감: 시도 소리부터.
+        state.cue(Feedback.enhanceTry)
         val result = Enhancement.attempt(stack, scroll, rng)
         state.log(result.message, if (result.destroyed) LogTone.BAD else LogTone.GOOD)
+        when {
+            result.attempted && result.success -> {
+                val cue = Feedback.enhanceSuccess(result.level)
+                state.cue(cue)
+                state.shake(cue.shakeMs, cue.shakePower)
+            }
+            result.attempted && result.destroyed -> {
+                state.cue(Feedback.enhanceFail)
+                state.shake(Feedback.enhanceFail.shakeMs, Feedback.enhanceFail.shakePower)
+            }
+            result.attempted -> state.cue(FxCue(SfxKind.ENHANCE_FAIL, HapticKind.FAIL))
+        }
         if (result.attempted && result.success) {
             val tier = EnhanceLook.tierOf(result.level)
             val color = if (target == ItemCategory.ARMOR) {
@@ -818,6 +1024,13 @@ class OfflineWorldEngine(
                 else -> "-"
             },
             1400
+        )
+        state.effect(
+            EffectKind.SPARK,
+            state.px,
+            state.py - 0.55,
+            "",
+            if (result.destroyed) 520 else 380
         )
         if (result.destroyed) {
             if (inBag != null) state.inventory.slots.remove(inBag)

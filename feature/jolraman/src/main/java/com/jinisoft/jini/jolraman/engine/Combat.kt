@@ -110,6 +110,21 @@ object Combat {
     fun isWanted(tendency: Int): Boolean = tendency <= -1000
 }
 
+/**
+ * 전투력(상단 HUD 표시용). 레벨·스탯·장비 공격력·방어력·강화 수치를 하나의 숫자로 합칩니다.
+ * 순수 계산이라 단위 테스트로 확인합니다.
+ */
+object CombatPower {
+    fun of(player: PlayerState, equipment: Equipment): Int {
+        val stats = player.level * 12 + player.str * 3 + player.dex * 2 + player.con * 2 + player.intel * 2
+        val gear = equipment.all().sumOf { stack ->
+            val def = stack.def
+            (def.atkMin + def.atkMax + def.magic) + def.ac * 3 + stack.enhance * 14
+        }
+        return stats + gear
+    }
+}
+
 /** 경험치 표와 레벨업. */
 object Progression {
 

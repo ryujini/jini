@@ -150,3 +150,49 @@ object EnhanceLook {
 
     private data class Quad(val color: Long, val alpha: Float, val sparks: Int, val rainbow: Boolean)
 }
+
+/**
+ * 강화 수치에 따라 캐릭터 등 뒤에 돋는 날개 단계.
+ *
+ *   +5~+6  은빛·푸른빛 작은 깃털 날개
+ *   +7~+8  황금·보랏빛 중형 날개 + 발밑 회전 마법진
+ *   +9~+10 거대한 불타는 황금 천사 날개
+ *
+ * 숫자만 돌려주므로 단위 테스트로 경계를 그대로 확인합니다.
+ */
+enum class WingTier(val minLevel: Int, val korean: String, val feathers: Int) {
+    NONE(0, "없음", 0),
+    FEATHER(5, "작은 깃털", 2),
+    GRAND(7, "중형 날개", 3),
+    ANGEL(9, "불타는 천사 날개", 5);
+
+    companion object {
+        fun of(level: Int): WingTier = entries.last { level >= it.minLevel }
+    }
+}
+
+object Wings {
+
+    /** 무기·갑옷 중 더 높은 강화 수치로 날개 단계를 정합니다. */
+    fun tierOf(weaponLevel: Int, armorLevel: Int): WingTier =
+        WingTier.of(maxOf(weaponLevel, armorLevel))
+
+    /** 발밑 마법진 단계: +5 부터 생기고 +9 부터 강렬해집니다. */
+    fun circleTier(weaponLevel: Int, armorLevel: Int): Int {
+        val level = maxOf(weaponLevel, armorLevel)
+        return when {
+            level >= 9 -> 3
+            level >= 7 -> 2
+            level >= 5 -> 1
+            else -> 0
+        }
+    }
+
+    /** 날개가 커지는 배율. */
+    fun spanScale(tier: WingTier): Float = when (tier) {
+        WingTier.NONE -> 0f
+        WingTier.FEATHER -> 0.55f
+        WingTier.GRAND -> 0.85f
+        WingTier.ANGEL -> 1.25f
+    }
+}

@@ -36,6 +36,21 @@ object SaveCodec {
             "x" to state.px,
             "y" to state.py,
             "autoHunt" to state.autoHunt,
+            "settings" to linkedMapOf(
+                "sound" to state.settings.sound,
+                "haptics" to state.settings.haptics
+            ),
+            "ground" to state.groundForSave().map { (zoneId, item) ->
+                linkedMapOf<String, Any?>(
+                    "zone" to zoneId,
+                    "id" to item.itemId,
+                    "count" to item.count,
+                    "enhance" to item.enhance,
+                    "x" to item.x,
+                    "y" to item.y,
+                    "age" to item.ageMs
+                )
+            },
             "inventory" to state.inventory.slots.map { stack(it) },
             "equipment" to equipment(state.equipment),
             "warehouse" to state.warehouse.slots.map { stack(it) },
@@ -150,6 +165,32 @@ object SaveCodec {
                 uid
             )
         }
+        val settingsMap = Json.obj(root["settings"])
+        state.settings.sound = Json.bool(settingsMap, "sound", true)
+        state.settings.haptics = Json.bool(settingsMap, "haptics", true)
+
+        // 바닥에 떨어져 있던 물건도 그 존에 그대로 되살립니다.
+        for (raw in Json.list(root["ground"])) {
+            val map = Json.obj(raw)
+            val itemId = Json.str(map, "id", "")
+            if (ItemCatalog.all().none { it.id == itemId }) continue
+            val zoneKey = Json.str(map, "zone", state.zoneId).let { key ->
+                if (key == Zones.FIELD || key == Zones.DUNGEON || key == Zones.VILLAGE) key else state.zoneId
+            }
+            state.restoreGround(
+                zoneKey,
+                GroundItem(
+                    ++maxUid,
+                    itemId,
+                    Json.int(map, "count", 1).coerceAtLeast(1),
+                    Json.int(map, "enhance", 0).coerceIn(0, Enhancement.MAX_LEVEL),
+                    Json.double(map, "x", 0.0),
+                    Json.double(map, "y", 0.0),
+                    Json.long(map, "age", 0L)
+                )
+            )
+        }
+
         state.nextUid = maxUid + 50
         for (text in Json.list(root["log"])) {
             if (text is String && text.isNotBlank()) state.log.addLast(LogEntry(text, LogTone.NORMAL, 0))

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -38,6 +39,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -45,6 +49,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.jolraman.engine.CombatPower
 import com.jinisoft.jini.jolraman.engine.EnhanceLook
 import com.jinisoft.jini.jolraman.engine.EnhanceTier
 import com.jinisoft.jini.jolraman.engine.Enhancement
@@ -65,6 +70,10 @@ enum class GamePanel { INVENTORY, SHOP, ENHANCE, STATS, WAREHOUSE, HELP }
 fun PanelOverlay(
     panel: GamePanel,
     state: GameState,
+    soundOn: Boolean = true,
+    hapticsOn: Boolean = true,
+    onToggleSound: () -> Unit = {},
+    onToggleHaptic: () -> Unit = {},
     onClose: () -> Unit,
     onCommand: (GameCommand) -> Unit,
     onOpenPanel: (GamePanel) -> Unit = {}
@@ -78,8 +87,9 @@ fun PanelOverlay(
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(horizontal = 8.dp, vertical = 46.dp)
-                .clickable(enabled = false) {}
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .clickable(enabled = false) {},
+            contentAlignment = Alignment.Center
         ) {
             PanelFrame(
                 title = when (panel) {
@@ -88,7 +98,7 @@ fun PanelOverlay(
                     GamePanel.ENHANCE -> "대장장이 로한 · 강화"
                     GamePanel.STATS -> "상태창"
                     GamePanel.WAREHOUSE -> "창고지기 도로시"
-                    GamePanel.HELP -> "지니졸라맨 안내"
+                    GamePanel.HELP -> "안내 · 설정"
                 },
                 onClose = onClose
             ) {
@@ -98,7 +108,7 @@ fun PanelOverlay(
                     GamePanel.ENHANCE -> EnhancePanel(state, onCommand, onOpenPanel)
                     GamePanel.STATS -> StatsPanel(state, onCommand)
                     GamePanel.WAREHOUSE -> WarehousePanel(state, onCommand)
-                    GamePanel.HELP -> HelpPanel()
+                    GamePanel.HELP -> HelpPanel(soundOn, hapticsOn, onToggleSound, onToggleHaptic)
                 }
             }
         }
@@ -110,6 +120,7 @@ fun PanelFrame(title: String, onClose: () -> Unit, content: @Composable () -> Un
     Column(
         Modifier
             .fillMaxHeight()
+            .widthIn(max = 760.dp)
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(Color(0xF2120F0B))
@@ -180,59 +191,123 @@ typealias RowScopeContent = @Composable () -> Unit
 
 @Composable
 private fun InventoryPanel(state: GameState, onCommand: (GameCommand) -> Unit, onOpenPanel: (GamePanel) -> Unit) {
-    Column(Modifier.fillMaxSize()) {
-        SectionLabel("착용 중")
-        val equipment = state.equipment
-        val equipped = listOfNotNull(
-            equipment.weapon?.let { "무기" to it },
-            equipment.armor?.let { "갑옷" to it },
-            equipment.helmet?.let { "투구" to it },
-            equipment.shield?.let { "방패" to it },
-            equipment.cloak?.let { "망토" to it }
-        )
-        if (equipped.isEmpty()) {
-            Text("아무것도 착용하지 않았습니다.", color = HudColors.Muted, fontSize = 11.sp)
-        }
-        for ((slotName, stack) in equipped) {
-            Row(
-                Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    "$slotName · ${stack.name}",
-                    color = if (stack.enhance > 0) Color(EnhanceLook.weapon(stack.enhance).edgeArgb) else HudColors.Text,
-                    fontSize = 12.sp,
-                    modifier = Modifier.weight(1f)
-                )
-                if (Enhancement.canEnhance(stack)) {
-                    GameButton("강화", { onOpenPanel(GamePanel.ENHANCE) }, accent = Color(0xFFE07A3A))
-                    Spacer(Modifier.width(4.dp))
-                }
-                GameButton("벗기", { onCommand(GameCommand.Unequip(stack.def.category)) })
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // 왼쪽: 장착 중인 캐릭터 + 장비 슬롯(시안의 다크 판타지 프레임)
+        Column(Modifier.width(210.dp).fillMaxHeight()) {
+            EquipmentPreview(state)
+            SectionLabel("착용 중")
+            val equipment = state.equipment
+            val equipped = listOfNotNull(
+                "무기" to equipment.weapon,
+                "갑옷" to equipment.armor,
+                "투구" to equipment.helmet,
+                "방패" to equipment.shield,
+                "망토" to equipment.cloak
+            )
+            if (equipped.isEmpty()) {
+                Text("아무것도 착용하지 않았습니다.", color = HudColors.Muted, fontSize = 10.sp)
             }
-        }
-        SectionLabel("가방 (${state.inventory.used()}/${state.inventory.capacity})")
-        if (state.inventory.slots.isEmpty()) {
-            Text("가방이 비어 있습니다.", color = HudColors.Muted, fontSize = 11.sp)
-        }
-        LazyColumn(Modifier.weight(1f)) {
-            items(state.inventory.slots.toList(), key = { it.uid }) { stack ->
-                ItemRow(stack) {
+            for ((slotName, stack) in equipped) {
+                if (stack == null) continue
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 1.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(Color(0x22000000))
+                        .padding(horizontal = 5.dp, vertical = 3.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "$slotName · ${stack.name}",
+                        color = if (stack.enhance > 0) Color(EnhanceLook.weapon(stack.enhance).edgeArgb) else HudColors.Text,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
                     if (Enhancement.canEnhance(stack)) {
                         GameButton("강화", { onOpenPanel(GamePanel.ENHANCE) }, accent = Color(0xFFE07A3A))
-                        Spacer(Modifier.width(4.dp))
+                        Spacer(Modifier.width(3.dp))
                     }
-                    if (stack.def.equippable) {
-                        GameButton("장착", { onCommand(GameCommand.Equip(stack.uid)) })
-                        Spacer(Modifier.width(4.dp))
-                    }
-                    GameButton("팔기 ${Shop.sellPrice(stack)}", { onCommand(GameCommand.Sell(stack.uid)) })
+                    GameButton("벗기", { onCommand(GameCommand.Unequip(stack.def.category)) })
                 }
             }
         }
+        // 오른쪽: 인벤토리 목록
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            SectionLabel("가방 (${state.inventory.used()}/${state.inventory.capacity})")
+            if (state.inventory.slots.isEmpty()) {
+                Text("가방이 비어 있습니다.", color = HudColors.Muted, fontSize = 11.sp)
+            }
+            LazyColumn(Modifier.weight(1f)) {
+                items(state.inventory.slots.toList(), key = { it.uid }) { stack ->
+                    ItemRow(stack) {
+                        if (Enhancement.canEnhance(stack)) {
+                            GameButton("강화", { onOpenPanel(GamePanel.ENHANCE) }, accent = Color(0xFFE07A3A))
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        if (stack.def.equippable) {
+                            GameButton("장착", { onCommand(GameCommand.Equip(stack.uid)) })
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        GameButton("팔기 ${Shop.sellPrice(stack)}", { onCommand(GameCommand.Sell(stack.uid)) })
+                    }
+                }
+            }
+            Text(
+                "아데나 ${state.player.adena} · 물건을 팔면 기본가의 35%를 받습니다.",
+                color = HudColors.Muted, fontSize = 9.sp
+            )
+        }
+    }
+}
+
+/** 가방 왼쪽의 캐릭터 미리보기(지금 장비·강화 수치 그대로). */
+@Composable
+private fun EquipmentPreview(state: GameState) {
+    val player = state.player
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(142.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(
+                Brush.verticalGradient(listOf(Color(0xFF151522), Color(0xFF0A0A10)))
+            )
+            .border(1.dp, HudColors.PanelLine, RoundedCornerShape(10.dp))
+    ) {
+        Canvas(Modifier.fillMaxSize()) {
+            // 바닥 마법진
+            drawOval(
+                Brush.radialGradient(
+                    listOf(Color(0x553FA8FF), Color.Transparent),
+                    center = Offset(size.width / 2, size.height * 0.9f),
+                    radius = size.width * 0.42f
+                ),
+                topLeft = Offset(size.width * 0.10f, size.height * 0.76f),
+                size = Size(size.width * 0.8f, size.height * 0.24f)
+            )
+            drawStickman(
+                job = player.job,
+                cx = size.width / 2f,
+                groundY = size.height * 0.92f,
+                height = size.height * 0.82f,
+                phase = 0f,
+                moving = false,
+                attack = 0f,
+                hitFlash = false,
+                facingLeft = false,
+                weaponLevel = state.weaponEnchantLevel(),
+                armorLevel = state.armorEnchantLevel(),
+                timeMs = 1_200L
+            )
+        }
         Text(
-            "아데나 ${state.player.adena} · 물건을 팔면 기본가의 35%를 받습니다.",
-            color = HudColors.Muted, fontSize = 10.sp
+            "${player.job.korean} · 전투력 ${CombatPower.of(player, state.equipment)}",
+            color = Color(0xFFFFB86B),
+            fontSize = 9.sp,
+            modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp)
         )
     }
 }
@@ -642,23 +717,49 @@ private fun WarehousePanel(state: GameState, onCommand: (GameCommand) -> Unit) {
 }
 
 @Composable
-private fun HelpPanel() {
+private fun HelpPanel(
+    soundOn: Boolean,
+    hapticsOn: Boolean,
+    onToggleSound: () -> Unit,
+    onToggleHaptic: () -> Unit
+) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            GameButton(
+                if (soundOn) "♪ 소리 켜짐" else "♪ 소리 꺼짐",
+                onToggleSound,
+                accent = if (soundOn) Color(0xFF6EA8FF) else HudColors.Muted,
+                filled = soundOn
+            )
+            GameButton(
+                if (hapticsOn) "진동 켜짐" else "진동 꺼짐",
+                onToggleHaptic,
+                accent = if (hapticsOn) Color(0xFFFFB86B) else HudColors.Muted,
+                filled = hapticsOn
+            )
+            Text(
+                "폰이 무음이면 소리·진동 모두 나지 않습니다.",
+                color = HudColors.Muted, fontSize = 9.sp
+            )
+        }
+        Spacer(Modifier.height(6.dp))
         val lines = listOf(
             "조이스틱으로 움직이고 [공격]을 누르면 가까운 몬스터를 때립니다.",
             "자동 ON 을 켜면 알아서 사냥하고, HP 가 낮으면 빨간 물약을 마십니다.",
             "아래 퀵슬롯: 빨간 물약 · 초록 물약 · 귀환 · 순간이동 · 파이어볼 · 힐.",
-            "몬스터를 잡으면 경험치와 아데나, 가끔 장비·주문서를 떨어뜨립니다.",
+            "몬스터를 잡으면 아데나와 장비·주문서가 바닥에 떨어집니다. 가까이 가면 자동으로 빨려 오고, [줍기]로 한 번에 주울 수도 있습니다.",
+            "떨어진 물건은 그 구역에 그대로 남습니다(죽거나 존을 옮겨도 사라지지 않음).",
             "레벨이 오르면 스탯 포인트 3 을 받습니다. [상태]에서 나눠 주세요.",
             "마을 남쪽 길로 필드, 필드 남쪽 길로 글루디오 던전에 갑니다.",
             "대장장이에게 데이(무기)·젤(방어구) 주문서로 강화합니다.",
             "+6 까지는 안전, +7 부터는 실패하면 장비가 증발합니다. (리니지1 방식)",
+            "강화가 +5 를 넘으면 등 뒤에 날개가 돋고 발밑 마법진이 돌기 시작합니다. +9 부터는 불타는 천사 날개!",
             "들소 같은 착한 몬스터를 잡으면 성향이 나빠집니다. 이름 색이 성향입니다.",
             "잡은 물건은 [가방]에서 팔거나 창고에 맡길 수 있습니다.",
-            "앱을 꺼도 캐릭터·가방·강화 수치가 그대로 저장됩니다."
+            "앱을 꺼도 캐릭터·가방·강화 수치·설정이 그대로 저장됩니다."
         )
         for (line in lines) {
-            Text("· $line", color = HudColors.Text, fontSize = 11.sp, modifier = Modifier.padding(vertical = 3.dp))
+            Text("· $line", color = HudColors.Text, fontSize = 11.sp, modifier = Modifier.padding(vertical = 2.dp))
         }
     }
 }
@@ -672,7 +773,12 @@ fun CreateCharacterPanel(onCreate: (String, Job) -> Unit) {
         Modifier.fillMaxSize().background(Color(0xF00A0A08)).padding(18.dp),
         contentAlignment = Alignment.Center
     ) {
-        Column(Modifier.fillMaxWidth()) {
+        Column(
+            Modifier
+                .widthIn(max = 470.dp)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+        ) {
             Text("지니졸라맨", color = HudColors.Gold, fontSize = 26.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             Text(
                 "리니지1 스타일 2D RPG · 1단계 오프라인",

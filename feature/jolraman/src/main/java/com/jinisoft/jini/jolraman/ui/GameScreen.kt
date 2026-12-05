@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -33,15 +36,20 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jinisoft.jini.jolraman.JolramanSaveStore
 import com.jinisoft.jini.jolraman.engine.GameCommand
+import com.jinisoft.jini.jolraman.engine.Items
 import com.jinisoft.jini.jolraman.engine.Job
 import com.jinisoft.jini.jolraman.engine.OfflineWorldEngine
 import com.jinisoft.jini.jolraman.engine.SaveCodec
 import com.jinisoft.jini.jolraman.engine.restoreEngine
+import com.jinisoft.jini.jolraman.fx.GameAudio
 
 /** 화면과 엔진을 잇는 상태 보관자. 화면이 다시 그려지는 시점만 조절합니다. */
 class JolramanGameUi(context: Context) {
 
     private val store = JolramanSaveStore(context.applicationContext)
+
+    /** 소리·진동(합성 효과음·구역별 BGM·햅틱). */
+    val audio = GameAudio(context.applicationContext)
 
     var engine: OfflineWorldEngine? by mutableStateOf(null)
         private set
@@ -49,6 +57,12 @@ class JolramanGameUi(context: Context) {
         private set
     var panel: GamePanel? by mutableStateOf(null)
     var toast: String? by mutableStateOf(null)
+
+    /** 게임 설정(세이브에도 저장). */
+    var soundOn: Boolean by mutableStateOf(true)
+        private set
+    var hapticsOn: Boolean by mutableStateOf(true)
+        private set
 
     /** 매 프레임(그리기용) */
     val frame = mutableIntStateOf(0)
@@ -65,6 +79,7 @@ class JolramanGameUi(context: Context) {
         } else {
             needCreate = true
         }
+        readSettings()
     }
 
     fun start(name: String, job: Job) {
@@ -73,6 +88,28 @@ class JolramanGameUi(context: Context) {
         fresh.tick(16)
         engine = fresh
         needCreate = false
+        readSettings()
+        save()
+    }
+
+    private fun readSettings() {
+        val settings = engine?.state?.settings ?: return
+        soundOn = settings.sound
+        hapticsOn = settings.haptics
+        audio.soundEnabled = soundOn
+        audio.hapticsEnabled = hapticsOn
+    }
+
+    fun setSound(on: Boolean) {
+        soundOn = on
+        audio.soundEnabled = on
+        engine?.state?.settings?.sound = on
+        save()
+    }
+
+    fun setHaptics(on: Boolean) {
+        hapticsOn = on
+        engine?.state?.settings?.haptics = on
         save()
     }
 
@@ -91,6 +128,31 @@ class JolramanGameUi(context: Context) {
         engine?.post(command)
     }
 
+    /** 엔진이 알린 소리·진동 신호를 재생합니다(매 프레임). */
+    fun playCues() {
+        val current = engine ?: return
+        audio.playAll(current.state.drainCues())
+    }
+
+    fun startAudio() {
+        val current = engine ?: return
+        audio.soundEnabled = soundOn
+        audio.hapticsEnabled = hapticsOn
+        audio.start(current.state.zoneId)
+    }
+
+    fun onPause() {
+        save()
+        audio.pause()
+    }
+
+    fun onResume() {
+        audio.resume()
+    }
+
+    fun onDestroy() {
+        audio.release()
+    }
 }
 
 @Composable
@@ -117,15 +179,23 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
     }
 
     LaunchedEffect(engine) {
+        game.startAudio()
         var last = withFrameNanos { it }
         var frameAcc = 0L
         var uiAcc = 0L
         var saveAcc = 0L
+        var zone = state.zoneId
         while (true) {
             withFrameNanos { now ->
                 val dt = ((now - last) / 1_000_000L).coerceIn(1L, 50L)
                 last = now
                 engine.tick(dt)
+                // 엔진이 알린 타격음·진동·화면 흔들림을 그때그때 냅니다.
+                game.playCues()
+                if (state.zoneId != zone) {
+                    zone = state.zoneId
+                    game.audio.setZone(zone)
+                }
                 frameAcc += dt
                 uiAcc += dt
                 saveAcc += dt
@@ -148,10 +218,22 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0B09))) {
         WorldView(state, game.frame, Modifier.fillMaxSize())
 
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
-            TopHud(
+        // ── 좌측 상단: 초상화 + 레벨/HP/MP/전투력
+        Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 10.dp, top = 6.dp)) {
+            PlayerCard(state)
+        }
+
+        // ── 우측 상단: 아데나·메뉴·소리/진동 + 미니맵
+        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 10.dp, top = 6.dp)) {
+            MenuPanel(
                 state = state,
+                soundOn = game.soundOn,
+                hapticsOn = game.hapticsOn,
+                onToggleSound = { game.setSound(!game.soundOn) },
+                onToggleHaptic = { game.setHaptics(!game.hapticsOn) },
+                onOpenShop = { game.panel = GamePanel.SHOP },
                 onOpenInventory = { game.panel = GamePanel.INVENTORY },
+                onOpenEnhance = { game.panel = GamePanel.ENHANCE },
                 onOpenStats = { game.panel = GamePanel.STATS },
                 onOpenHelp = { game.panel = GamePanel.HELP },
                 onExit = {
@@ -159,8 +241,41 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                     onExit()
                 }
             )
-            LogStrip(state)
-            Spacer(Modifier.weight(1f))
+        }
+
+        // ── 좌측 하단: 전투·드랍 로그 + 가상 조이스틱
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .navigationBarsPadding()
+                .padding(start = 10.dp, bottom = 8.dp)
+        ) {
+            Box(
+                Modifier
+                    .width(230.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0x66000000))
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                LogStrip(state)
+            }
+            Spacer(Modifier.height(6.dp))
+            Joystick(
+                onMove = { dx, dy -> game.post(GameCommand.Move(dx.toDouble(), dy.toDouble())) },
+                onStop = { game.post(GameCommand.Stop) },
+                size = 112.dp
+            )
+        }
+
+        // ── 가운데 아래: NPC 대화·줍기 + 퀵슬롯
+        Column(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
+                .padding(bottom = 4.dp)
+                .widthIn(max = 310.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             NpcPrompt(
                 state = state,
                 onClick = { action ->
@@ -169,33 +284,55 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                         NpcAction.Warehouse -> GamePanel.WAREHOUSE
                         NpcAction.Enhance -> GamePanel.ENHANCE
                     }
-                },
-                modifier = Modifier.padding(start = 12.dp, bottom = 6.dp)
+                }
             )
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.Bottom,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Joystick(
-                    onMove = { dx, dy -> game.post(GameCommand.Move(dx.toDouble(), dy.toDouble())) },
-                    onStop = { game.post(GameCommand.Stop) }
-                )
-                ActionCluster(
-                    onAttackPress = { game.post(GameCommand.AttackHold) },
-                    onAttackRelease = { game.post(GameCommand.AttackRelease) },
-                    onFireball = { game.post(GameCommand.UseQuickSlot(4)) },
-                    onHeal = { game.post(GameCommand.UseQuickSlot(5)) }
+            val near = state.nearestGround()
+            if (near != null) {
+                Spacer(Modifier.height(3.dp))
+                GameButton(
+                    label = "줍기 · ${if (near.itemId == Items.ADENA) "${near.count} 아데나" else near.def.name}",
+                    onClick = { game.post(GameCommand.PickUpAll) },
+                    accent = Color(0xFFFFE07A),
+                    filled = true
                 )
             }
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
             QuickSlots(
                 state = state,
                 autoHunt = state.autoHunt,
                 onUse = { index -> game.post(GameCommand.UseQuickSlot(index)) },
                 onToggleAuto = { game.post(GameCommand.SetAutoHunt(!state.autoHunt)) }
             )
-            Spacer(Modifier.height(4.dp))
+        }
+
+        // ── 우측 하단: 큰 검 공격 버튼 + 부채꼴 스킬
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .navigationBarsPadding()
+                .padding(end = 6.dp, bottom = 4.dp)
+        ) {
+            ActionCluster(
+                onAttackPress = { game.post(GameCommand.AttackHold) },
+                onAttackRelease = { game.post(GameCommand.AttackRelease) },
+                onFireball = { game.post(GameCommand.UseQuickSlot(4)) },
+                onHeal = { game.post(GameCommand.UseQuickSlot(5)) },
+                onPotion = { game.post(GameCommand.UseQuickSlot(0)) }
+            )
+        }
+
+        // 자동 사냥 표시(초상화 아래)
+        if (state.autoHunt) {
+            Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 104.dp, start = 14.dp)) {
+                Text(
+                    "자동 사냥 중",
+                    color = Color(0xFF9BE08A),
+                    fontSize = 10.sp,
+                    modifier = Modifier
+                        .background(Color(0xAA0B1A0B), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                )
+            }
         }
 
         // 레벨업 표시
@@ -204,7 +341,7 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                 Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 84.dp)
+                    .padding(top = 10.dp)
             ) {
                 Text(
                     "LEVEL UP!  Lv.${state.player.level}",
@@ -213,20 +350,7 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier
                         .background(Brush.horizontalGradient(listOf(Color.Transparent, Color(0x88000000), Color.Transparent)))
-                        .padding(horizontal = 24.dp, vertical = 6.dp)
-                )
-            }
-        }
-
-        if (state.autoHunt) {
-            Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(top = 108.dp, end = 12.dp)) {
-                Text(
-                    "자동 사냥 중",
-                    color = Color(0xFF9BE08A),
-                    fontSize = 10.sp,
-                    modifier = Modifier
-                        .background(Color(0xAA0B1A0B))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .padding(horizontal = 24.dp, vertical = 4.dp)
                 )
             }
         }
@@ -236,6 +360,10 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
             PanelOverlay(
                 panel = panel,
                 state = state,
+                soundOn = game.soundOn,
+                hapticsOn = game.hapticsOn,
+                onToggleSound = { game.setSound(!game.soundOn) },
+                onToggleHaptic = { game.setHaptics(!game.hapticsOn) },
                 onClose = {
                     game.panel = null
                     game.save()
@@ -267,6 +395,5 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                 }
             }
         }
-
     }
 }

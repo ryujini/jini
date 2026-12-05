@@ -87,6 +87,8 @@ object Items {
     const val HELMET = "helmet"
     const val SHIELD = "shield"
     const val CLOAK = "cloak"
+    /** 바닥에 떨어지는 돈. 가방이 아니라 아데나로 바로 들어갑니다. */
+    const val ADENA = "adena"
     const val RED_POTION = "red_potion"
     const val GREEN_POTION = "green_potion"
     const val RETURN_SCROLL = "return_scroll"
@@ -151,6 +153,7 @@ object ItemCatalog {
         ),
         ItemDef(Items.DAI_SCROLL, "데이 주문서", ItemCategory.SCROLL, 320, stackable = true),
         ItemDef(Items.ZEL_SCROLL, "젤 주문서", ItemCategory.SCROLL, 320, stackable = true),
+        ItemDef(Items.ADENA, "아데나", ItemCategory.MISC, 0, stackable = true),
         ItemDef(Items.BONE, "뼈조각", ItemCategory.MISC, 0, stackable = true),
         ItemDef(Items.ORE, "철광석", ItemCategory.MISC, 0, stackable = true),
         ItemDef(Items.SOUL, "영혼의 결정", ItemCategory.MISC, 0, stackable = true),
