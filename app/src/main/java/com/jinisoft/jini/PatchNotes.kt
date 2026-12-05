@@ -2,8 +2,10 @@ package com.jinisoft.jini
 
 import android.content.ContentValues
 import android.content.Context
+import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import androidx.annotation.RequiresApi
 import com.jinisoft.jini.core.crashlog.CrashLogStore
 import com.jinisoft.jini.core.crashlog.JiniCrashLogging
 import org.json.JSONArray
@@ -230,11 +232,15 @@ class PatchTestStore(context: Context) {
             note = "홈 › 패치 정보의 개선사항 입력에서 저장했습니다",
             prefix = CrashLogStore.IMPROVEMENT_PREFIX
         )?.name
-        exportImprovementToDownloads(clean, now)
+        // 안드로이드 10(API 29)부터 공개 Downloads 에 바로 쓸 수 있습니다(그 아래는 건너뜀).
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            exportImprovementToDownloads(clean, now)
+        }
         return name
     }
 
-    /** 사용자가 찾기 쉽게 `Download/Jini/지니개선사항_날짜.txt` 사본을 남깁니다. */
+    /** 사용자가 찾기 쉽게 `Download/Jini/지니개선사항_날짜.txt` 사본을 남깁니다(API 29+). */
+    @RequiresApi(Build.VERSION_CODES.Q)
     fun exportImprovementToDownloads(text: String, now: Long = System.currentTimeMillis()): String? {
         return try {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
