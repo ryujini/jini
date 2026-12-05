@@ -12,6 +12,12 @@ data class FichierRequest(
     val address: String = DEFAULT_ADDRESS,
     val keyword: String = DEFAULT_KEYWORD,
     val maxItems: Int? = null,
+    /**
+     * 조회 조건 필터(OR) — 입력한 문구를 쪼개지 않고 그대로 담습니다.
+     * 하나라도 상세 페이지 제목·지원 언어에 들어 있으면 통과하고, 하나도 맞지 않으면
+     * 뒤의 경유(1fichier) 링크 추적을 생략해 훨씬 빨리 끝납니다.
+     */
+    val filters: List<String> = emptyList(),
 ) {
     companion object {
         /** 테스트용 기본 주소 — 입력란에 미리 채워 둡니다. */
@@ -25,6 +31,10 @@ data class FichierRequest(
 
         /** 한 목록 페이지에서 읽어 둘 항목 수 상한(끝까지 받을 때도 한 페이지 이상은 넉넉히). */
         const val PAGE_ITEM_LIMIT = 200
+
+        /** 필터로 담을 수 있는 문구 수·길이 상한(오타·붙여넣기 폭주를 막습니다). */
+        const val MAX_FILTERS = 20
+        const val MAX_FILTER_LENGTH = 60
     }
 }
 
@@ -123,7 +133,7 @@ data class FichierProgress(
     /** 알림 본문 한 줄. */
     fun text(): String {
         val head = if (itemsTotal > 0) "확인 $itemsDone/$itemsTotal" else "준비 중"
-        val linkPart = if (linksFound > 0) " · 1fichier ${linksFound}개" else ""
+        val linkPart = if (linksFound > 0) " · 주소 ${linksFound}개" else ""
         val pagePart = if (page > 1) " · ${page}페이지" else ""
         val tail = when {
             currentTitle.isNotBlank() -> " · ${currentTitle.take(30)}"
@@ -163,7 +173,7 @@ data class FichierState(
     fun summary(): String {
         if (items.isEmpty()) return "아직 확인한 항목이 없습니다"
         val manual = if (manualCount > 0) " · 확인 필요 ${manualCount}곳" else ""
-        return "항목 ${items.size}개 중 ${checkedCount}개 확인 · 1fichier ${linkCount}개$manual"
+        return "항목 ${items.size}개 중 ${checkedCount}개 확인 · 주소 ${linkCount}개$manual"
     }
 
     /** 모든 1fichier 주소(중복 제거) — 전체 복사·공유에 씁니다. */
@@ -231,4 +241,40 @@ object FichierFilter {
             append('\n').append(link.languages)
         }
     }.lowercase()
+}
+
+/**
+ * 조회 조건의 **다중 필터 칩(OR)**.
+ *
+ * 입력한 문구를 공백으로 쪼개지 않고 그대로 한 칩으로 담고, 칩 중 **하나라도**
+ * 제목·지원 언어에 들어 있으면 통과로 봅니다.
+ */
+object FichierChips {
+
+    /** 칩 하나로 다듬습니다(앞뒤 공백 제거·줄바꿈 제거·길이 제한). 비면 null. */
+    fun normalize(raw: String): String? {
+        val text = raw.replace('\n', ' ').replace('\r', ' ').trim()
+            .take(FichierRequest.MAX_FILTER_LENGTH)
+        return text.ifEmpty { null }
+    }
+
+    /** 같은 문구(대소문자 무시)가 이미 있는지. */
+    fun contains(chips: List<String>, text: String): Boolean =
+        chips.any { it.equals(text, ignoreCase = true) }
+
+    /** 칩 목록에 하나를 더합니다(빈 값·중복·상한 초과는 그대로 돌려줍니다). */
+    fun add(chips: List<String>, raw: String): List<String> {
+        val text = normalize(raw) ?: return chips
+        if (chips.size >= FichierRequest.MAX_FILTERS) return chips
+        if (contains(chips, text)) return chips
+        return chips + text
+    }
+
+    /** 칩 중 하나라도 [haystack] 에 들어 있는가. 칩이 없으면 항상 통과. */
+    fun matches(haystack: String, chips: List<String>): Boolean {
+        val words = chips.mapNotNull { normalize(it) }
+        if (words.isEmpty()) return true
+        val text = haystack.lowercase()
+        return words.any { text.contains(it.lowercase()) }
+    }
 }

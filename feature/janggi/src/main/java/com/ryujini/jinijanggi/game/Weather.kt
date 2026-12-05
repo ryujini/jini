@@ -47,9 +47,9 @@ enum class WeatherChoice(
 
 object WeatherRules {
 
-    /** 날씨가 한 번 찾아오기까지의 쉼(ms). */
-    const val MIN_GAP_MS = 45_000L
-    const val MAX_GAP_MS = 95_000L
+    /** 날씨가 한 번 찾아오기까지의 쉼(ms) — 4~7분에 한 번, 가끔만 나옵니다. */
+    const val MIN_GAP_MS = 240_000L
+    const val MAX_GAP_MS = 420_000L
 
     /** 한 번 찾아왔을 때 이어지는 시간(ms) — 15~25초. */
     const val MIN_DURATION_MS = 15_000L
@@ -72,7 +72,7 @@ object WeatherRules {
         WeatherKind.LEAF
     )
 
-    /** 다음 날씨까지의 쉼 — 게임이 길어져도 1~2분에 한 번은 찾아옵니다. */
+    /** 다음 날씨까지의 쉼 — 4~7분에 한 번만 찾아옵니다. */
     fun gapMs(random: Random = Random.Default): Long =
         MIN_GAP_MS + random.nextLong(0L, MAX_GAP_MS - MIN_GAP_MS + 1L)
 

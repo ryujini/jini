@@ -786,10 +786,6 @@ class GameController(context: Context) {
     }
 
     private fun finishIfOver(): Boolean {
-        if (Rules.isBikjang(board)) {
-            endGame(GameStatus(EndKind.BIKJANG, null, "빅장 무승부", "두 궁이 마주 보고 있어 무승부입니다."))
-            return true
-        }
         val inCheck = Rules.inCheck(board, turn)
         if (inCheck && !Rules.hasLegalMove(board, turn)) {
             endGame(
@@ -813,7 +809,7 @@ class GameController(context: Context) {
             scoreResult("${MOVE_LIMIT}수 제한") 
             return true
         }
-        // 장군이 아닌 3회 동수 반복 — 빅장과 같이 무승부로 대국을 마칩니다.
+        // 장군이 아닌 3회 동수 반복 — 무승부로 대국을 마칩니다.
         if (repetition.isThirdRepetition(board, turn)) {
             val checking = Rules.inCheck(board, turn)
             endGame(

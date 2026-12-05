@@ -994,20 +994,26 @@ private fun DrawScope.drawLastMoveUnder(geo: Geo, style: BoardStyle, m: Move?, u
     drawCircle(
         brush = Brush.radialGradient(
             colors = listOf(
-                glowWhite.copy(alpha = if (style.photo) 0.40f else 0.30f),
-                lastGold.copy(alpha = 0.22f),
+                glowWhite.copy(alpha = if (style.photo) 0.48f else 0.38f),
+                lastGold.copy(alpha = 0.30f),
                 Color(0x00FFC95E)
             ),
             center = to,
-            radius = geo.cell * 0.88f
+            radius = geo.cell * 1.06f
         ),
-        radius = geo.cell * 0.88f,
+        radius = geo.cell * 1.06f,
         center = to
     )
 
-    // 2) 출발 칸 — 작고 깔끔한 점 하나(어두운 테 + 금빛 점).
-    drawCircle(Color(0xFF2A1B08).copy(alpha = 0.22f), geo.cell * 0.105f, from)
-    drawCircle(lastGold.copy(alpha = 0.42f), geo.cell * 0.062f, from)
+    // 2) 출발 칸 — 크고 또렷한 금빛 고리 하나(어두운 밑테 + 금빛 테 + 가운데 점).
+    drawCircle(Color(0xFF2A1B08).copy(alpha = 0.34f), geo.cell * 0.150f, from)
+    drawCircle(
+        color = lastGold.copy(alpha = 0.90f),
+        radius = geo.cell * 0.150f,
+        center = from,
+        style = Stroke(width = geo.cell * 0.040f)
+    )
+    drawCircle(lastGold.copy(alpha = 0.60f), geo.cell * 0.088f, from)
 }
 
 /**
@@ -1036,10 +1042,10 @@ private fun DrawScope.drawLastMoveOver(
     if (p < 0.995f) {
         val e = 1f - (1f - p) * (1f - p)
         drawCircle(
-            color = lastGold.copy(alpha = 0.50f * (1f - p)),
-            radius = r * (1.02f + 0.46f * e),
+            color = lastGold.copy(alpha = 0.62f * (1f - p)),
+            radius = r * (1.05f + 0.60f * e),
             center = to,
-            style = Stroke(width = geo.cell * 0.040f * (1f - p) + 1f)
+            style = Stroke(width = geo.cell * 0.060f * (1f - p) + 1f)
         )
     }
 
@@ -1047,42 +1053,42 @@ private fun DrawScope.drawLastMoveOver(
     //    어떤 판·알 색에서도 금빛 테가 떠 보이게 합니다.
     val onDark = style.face[1].luminance() < 0.42f
     drawCircle(
-        color = if (onDark) Color(0xFFFFF3D0).copy(alpha = 0.34f)
-        else Color(0xFF241505).copy(alpha = 0.45f),
-        radius = r * 1.055f,
+        color = if (onDark) Color(0xFFFFF3D0).copy(alpha = 0.42f)
+        else Color(0xFF241505).copy(alpha = 0.62f),
+        radius = r * 1.100f,
         center = to,
-        style = Stroke(width = geo.cell * 0.046f)
+        style = Stroke(width = geo.cell * 0.070f)
     )
-    // 2) 금빛 테 — 알 바로 바깥의 또렷한 한 줄.
+    // 2) 금빛 테 — 알 바로 바깥의 또렷하고 굵은 한 줄.
     drawCircle(
-        color = lastGold.copy(alpha = 0.95f),
-        radius = r * 1.035f,
+        color = lastGold.copy(alpha = 1f),
+        radius = r * 1.070f,
         center = to,
-        style = Stroke(width = geo.cell * 0.024f)
+        style = Stroke(width = geo.cell * 0.042f)
     )
     // 3) 테 안쪽의 옅은 흰 빛 — 알과 테 사이가 부드럽게 이어집니다.
     drawCircle(
-        color = Color.White.copy(alpha = 0.30f),
+        color = Color.White.copy(alpha = 0.42f),
         radius = r * 0.995f,
         center = to,
-        style = Stroke(width = geo.cell * 0.012f)
+        style = Stroke(width = geo.cell * 0.020f)
     )
 
-    // 4) 칸의 네 모서리에 놓는 짧은 금빛 브래킷 — 어느 칸에 둔 수인지 또렷하게 짚어 줍니다.
-    val d = geo.cell * 0.500f
-    val arm = geo.cell * 0.155f
-    val w = geo.cell * 0.026f
+    // 4) 칸의 네 모서리에 놓는 길고 굵은 금빛 브래킷 — 어느 칸에 둔 수인지 한눈에 짚어 줍니다.
+    val d = geo.cell * 0.525f
+    val arm = geo.cell * 0.225f
+    val w = geo.cell * 0.045f
     for (sx in intArrayOf(-1, 1)) for (sy in intArrayOf(-1, 1)) {
         val cx = to.x + sx * d
         val cy = to.y + sy * d
         val xa = cx - sx * arm
         val ya = cy - sy * arm
         // 어두운 밑선 → 금빛 윗선 순서로 그려 가느다란 입체감을 줍니다.
-        val dark = Color(0xFF241505).copy(alpha = 0.38f)
-        drawLine(dark, Offset(xa, cy), Offset(cx, cy), w * 1.6f, cap = StrokeCap.Round)
-        drawLine(dark, Offset(cx, cy), Offset(cx, ya), w * 1.6f, cap = StrokeCap.Round)
-        drawLine(lastGold.copy(alpha = 0.92f), Offset(xa, cy), Offset(cx, cy), w, cap = StrokeCap.Round)
-        drawLine(lastGold.copy(alpha = 0.92f), Offset(cx, cy), Offset(cx, ya), w, cap = StrokeCap.Round)
+        val dark = Color(0xFF241505).copy(alpha = 0.52f)
+        drawLine(dark, Offset(xa, cy), Offset(cx, cy), w * 1.45f, cap = StrokeCap.Round)
+        drawLine(dark, Offset(cx, cy), Offset(cx, ya), w * 1.45f, cap = StrokeCap.Round)
+        drawLine(lastGold.copy(alpha = 1f), Offset(xa, cy), Offset(cx, cy), w, cap = StrokeCap.Round)
+        drawLine(lastGold.copy(alpha = 1f), Offset(cx, cy), Offset(cx, ya), w, cap = StrokeCap.Round)
     }
 }
 

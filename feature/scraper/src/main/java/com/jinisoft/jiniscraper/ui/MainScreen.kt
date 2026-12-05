@@ -100,6 +100,11 @@ fun MainScreen(
     onClear: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenLink: (String) -> Unit,
+    /** 통합 화면에서 구글·네이버를 골라 넘어올 때 그 대상으로 시작합니다. */
+    initialTarget: TargetKind = TargetKind.GOOGLE,
+    /** 통합 화면(지니스크랩)이 머리·대상 고르기를 이미 그렸으면 끔니다. */
+    showHeader: Boolean = true,
+    showTargetCard: Boolean = true,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -107,8 +112,8 @@ fun MainScreen(
     val snackbar = remember { SnackbarHostState() }
     val urlHistoryStore = remember { UrlHistoryStore(context) }
 
-    var targetKind by rememberSaveable { mutableStateOf(TargetKind.GOOGLE) }
-    var keyword by rememberSaveable { mutableStateOf("") }
+    var targetKind by rememberSaveable(initialTarget) { mutableStateOf(initialTarget) }
+    var keyword by rememberSaveable { mutableStateOf("삼성전자") }
     var url by rememberSaveable { mutableStateOf("") }
     var mode by rememberSaveable { mutableStateOf(ProcessMode.AUTO) }
     var followLinks by rememberSaveable { mutableStateOf(true) }
@@ -186,16 +191,18 @@ fun MainScreen(
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
-                BrandHeader(
-                    title = "지니스크랩",
-                    subtitle = "검색 링크부터 다운로드 주소까지 · v${BuildConfig.VERSION_NAME}",
-                    trailing = {
-                        IconButton(onClick = onOpenSettings) {
-                            Icon(Icons.Filled.Settings, contentDescription = "설정", tint = JiniColors.Muted)
-                        }
-                    },
-                )
+            if (showHeader) {
+                item {
+                    BrandHeader(
+                        title = "지니스크랩",
+                        subtitle = "검색 링크부터 다운로드 주소까지 · v${BuildConfig.VERSION_NAME}",
+                        trailing = {
+                            IconButton(onClick = onOpenSettings) {
+                                Icon(Icons.Filled.Settings, contentDescription = "설정", tint = JiniColors.Muted)
+                            }
+                        },
+                    )
+                }
             }
 
             if (!externalNetworkAllowed) {
@@ -221,7 +228,9 @@ fun MainScreen(
                 }
             }
 
-            item { TargetCard(targetKind = targetKind, enabled = !busy, onSelect = { targetKind = it }) }
+            if (showTargetCard) {
+                item { TargetCard(targetKind = targetKind, enabled = !busy, onSelect = { targetKind = it }) }
+            }
 
             item {
                 SectionCard(title = if (targetKind == TargetKind.URL) "주소와 키워드" else "검색 키워드") {

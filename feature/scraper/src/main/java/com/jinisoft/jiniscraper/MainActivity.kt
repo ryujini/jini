@@ -13,6 +13,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -41,8 +42,12 @@ import com.jinisoft.jiniscraper.data.SettingsStore
 import com.jinisoft.jiniscraper.data.ThemeMode
 import com.jinisoft.jiniscraper.fichier.FichierCenter
 import com.jinisoft.jiniscraper.fichier.FichierRequest
+import com.jinisoft.jiniscraper.scraper.ScrapeCenter
 import com.jinisoft.jiniscraper.ui.FichierScreen
 import com.jinisoft.jiniscraper.ui.LinkViewerScreen
+import com.jinisoft.jiniscraper.ui.MainScreen
+import com.jinisoft.jiniscraper.ui.ScraperSource
+import com.jinisoft.jiniscraper.ui.ScraperSourceHeader
 import com.jinisoft.jiniscraper.ui.SettingsScreen
 import com.jinisoft.jiniscraper.ui.theme.DarkPalette
 import com.jinisoft.jiniscraper.ui.theme.JiniScraperTheme
@@ -92,11 +97,13 @@ class MainActivity : ComponentActivity() {
 
             JiniScraperTheme(darkTheme = dark) {
                 val state by FichierCenter.state.collectAsStateWithLifecycle()
+                val scrapeState by ScrapeCenter.state.collectAsStateWithLifecycle()
                 val externalAllowed by ExternalNetwork.allowed.collectAsStateWithLifecycle()
                 val updateState by UpdateBus.state.collectAsStateWithLifecycle()
                 val updateManager = remember { UpdateManager(context) }
                 var showSettings by rememberSaveable { mutableStateOf(false) }
                 var viewerUrl by rememberSaveable { mutableStateOf<String?>(null) }
+                val scrapeOptions = remember { store.scrapeOptions() }
 
                 // 입력란 기본값: 지난번에 돌린 조건이 있으면 그대로, 없으면 기억해 둔 값·테스트용 기본값.
                 val memory = remember { store.lastQuery() }
@@ -116,10 +123,21 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(state.request?.maxItems?.toString() ?: memory.count)
                 }
                 var filter by rememberSaveable { mutableStateOf(memory.filter) }
+                // 조회 필터 칩(OR) — 기기 안 설정에 함께 남겨 다음에 열었을 때 그대로 보여 줍니다.
+                var chips by remember { mutableStateOf(memory.chips) }
+                // 조회 대상 — 구글 / 네이버 / 1피처(마지막에 고른 것을 기억합니다).
+                var source by rememberSaveable { mutableStateOf(ScraperSource.byName(memory.source)) }
 
-                LaunchedEffect(address, keyword, count, filter) {
+                LaunchedEffect(address, keyword, count, filter, chips, source) {
                     store.setLastQuery(
-                        QueryMemory(address = address, keyword = keyword, count = count, filter = filter),
+                        QueryMemory(
+                            address = address,
+                            keyword = keyword,
+                            count = count,
+                            filter = filter,
+                            chips = chips,
+                            source = source.name,
+                        ),
                     )
                 }
 
@@ -182,6 +200,7 @@ class MainActivity : ComponentActivity() {
                                     ExternalNetwork.setAllowed(context, allowed)
                                     if (!allowed) {
                                         FichierCenter.stop()
+                                        ScrapeCenter.stop()
                                         app.dynamicSource.clear()
                                         runCatching {
                                             context.stopService(Intent(context, UpdateService::class.java))
@@ -193,35 +212,72 @@ class MainActivity : ComponentActivity() {
                             )
                         }
 
-                        else -> FichierScreen(
-                            state = state,
-                            address = address,
-                            keyword = keyword,
-                            count = count,
-                            filter = filter,
-                            onAddressChange = { address = it },
-                            onKeywordChange = { keyword = it },
-                            onCountChange = { count = it },
-                            onFilterChange = { filter = it },
-                            onStart = {
-                                askNotificationPermission()
-                                FichierCenter.start(
-                                    FichierRequest(
+                        else -> Column(modifier = Modifier.fillMaxSize()) {
+                            // 조회 조건 바로 위에서 무엇으로 스크래핑할지 고릅니다(구글 / 네이버 / 1피처).
+                            ScraperSourceHeader(
+                                source = source,
+                                enabled = !state.isActive && !scrapeState.isActive,
+                                onSelect = { picked ->
+                                    if (picked.isSearch) FichierCenter.stop() else ScrapeCenter.stop()
+                                    source = picked
+                                },
+                                onOpenSettings = { showSettings = true },
+                            )
+                            Box(modifier = Modifier.weight(1f)) {
+                                if (source.isSearch) {
+                                    MainScreen(
+                                        state = scrapeState,
+                                        scrapeOptions = scrapeOptions,
+                                        externalNetworkAllowed = externalAllowed,
+                                        initialTarget = source.scrapeTarget ?: com.jinisoft.jiniscraper.core.TargetKind.GOOGLE,
+                                        showHeader = false,
+                                        showTargetCard = false,
+                                        onStart = { request ->
+                                            askNotificationPermission()
+                                            ScrapeCenter.start(request)
+                                        },
+                                        onStop = { ScrapeCenter.stop() },
+                                        onClear = { ScrapeCenter.clear() },
+                                        onOpenSettings = { showSettings = true },
+                                        onOpenLink = { link -> viewerUrl = link },
+                                    )
+                                } else {
+                                    FichierScreen(
+                                        state = state,
                                         address = address,
                                         keyword = keyword,
-                                        maxItems = count.trim().toIntOrNull()
-                                            ?.takeIf { it > 0 }
-                                            ?.coerceAtMost(FichierRequest.MAX_ITEMS_LIMIT),
-                                    ),
-                                )
-                            },
-                            onStop = { FichierCenter.stop() },
-                            onClear = { FichierCenter.clear() },
-                            onOpenSettings = { showSettings = true },
-                            onOpenLink = { link -> viewerUrl = link },
-                            onRetryItem = { id -> FichierCenter.retryItem(id) },
-                            onRetryManual = { FichierCenter.retryManual() },
-                        )
+                                        count = count,
+                                        filter = filter,
+                                        chips = chips,
+                                        showHeader = false,
+                                        onAddressChange = { address = it },
+                                        onKeywordChange = { keyword = it },
+                                        onCountChange = { count = it },
+                                        onFilterChange = { filter = it },
+                                        onChipsChange = { chips = it },
+                                        onStart = {
+                                            askNotificationPermission()
+                                            FichierCenter.start(
+                                                FichierRequest(
+                                                    address = address,
+                                                    keyword = keyword,
+                                                    maxItems = count.trim().toIntOrNull()
+                                                        ?.takeIf { it > 0 }
+                                                        ?.coerceAtMost(FichierRequest.MAX_ITEMS_LIMIT),
+                                                    filters = chips,
+                                                ),
+                                            )
+                                        },
+                                        onStop = { FichierCenter.stop() },
+                                        onClear = { FichierCenter.clear() },
+                                        onOpenSettings = { showSettings = true },
+                                        onOpenLink = { link -> viewerUrl = link },
+                                        onRetryItem = { id -> FichierCenter.retryItem(id) },
+                                        onRetryManual = { FichierCenter.retryManual() },
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
 

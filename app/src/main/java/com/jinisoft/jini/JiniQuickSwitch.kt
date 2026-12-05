@@ -55,6 +55,10 @@ object JiniQuickSwitch {
     private const val EDGE_INSET_DP = 4
     private const val SETTING_TITLE = "앱 빠른 전환 버튼"
 
+    /** 평소에는 반투명(0.47)으로 화면을 가리지 않고, 손대는 동안만 또렷하게(1.0) 보입니다. */
+    private const val IDLE_ALPHA = 0.47f
+    private const val TOUCHED_ALPHA = 1f
+
     /** 기본 자리: 오른쪽 가장자리, 화면 위에서 62% 지점. */
     private const val DEFAULT_X = 1f
     private const val DEFAULT_Y = 0.62f
@@ -142,7 +146,7 @@ object JiniQuickSwitch {
                 setStroke(dp(activity, 1), 0x66FFFFFF)
             }
             elevation = dp(activity, 6).toFloat()
-            alpha = 0.85f
+            alpha = IDLE_ALPHA
             isClickable = true
             isFocusable = true
             contentDescription = SETTING_TITLE
@@ -167,7 +171,8 @@ object JiniQuickSwitch {
                     startLeft = lp.leftMargin
                     startTop = lp.topMargin
                     dragging = false
-                    view.animate().scaleX(1.1f).scaleY(1.1f).setDuration(90).start()
+                    view.animate().alpha(TOUCHED_ALPHA).scaleX(1.1f).scaleY(1.1f)
+                        .setDuration(90).start()
                     true
                 }
 
@@ -186,7 +191,7 @@ object JiniQuickSwitch {
                 }
 
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                    view.animate().scaleX(1f).scaleY(1f).setDuration(90).start()
+                    view.animate().scaleX(1f).scaleY(1f).alpha(IDLE_ALPHA).setDuration(160).start()
                     if (dragging) {
                         snapToEdge(activity, root, view)
                         savePosition(activity, root, view)

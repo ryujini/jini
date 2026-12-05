@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -37,6 +39,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -48,6 +54,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jiniscraper.fichier.FichierChips
 import com.jinisoft.jiniscraper.fichier.FichierFilter
 import com.jinisoft.jiniscraper.fichier.FichierGroup
 import com.jinisoft.jiniscraper.fichier.FichierItem
@@ -60,9 +67,9 @@ import com.jinisoft.jiniscraper.fichier.ItemStatus
 import com.jinisoft.jiniscraper.ui.theme.JiniColors
 
 /**
- * 1fichier 주소 추출 화면.
+ * 1피처(dlpsgame 등) 주소 추출 화면.
  *
- * 위쪽에 주소·검색어·조회 건수 입력, 아래쪽에 항목별 결과가 **찾는 즉시** 하나씩 쌓입니다.
+ * 위쪽에 조회 조건(주소·검색어·필터 칩·건수) 입력, 아래쪽에 항목별 결과가 **찾는 즉시** 하나씩 쌓입니다.
  * 결과는 `CUSA57767 – USA` 같은 코드·지역 묶음 단위로 모아 보여 주고, 묶음 아래에 지원 언어를
  * 함께 적습니다. 스크랩이 끝나도 입력란(주소·검색어·건수·결과 필터)은 지우지 않습니다.
  */
@@ -73,10 +80,13 @@ fun FichierScreen(
     keyword: String,
     count: String,
     filter: String,
+    chips: List<String>,
+    showHeader: Boolean = true,
     onAddressChange: (String) -> Unit,
     onKeywordChange: (String) -> Unit,
     onCountChange: (String) -> Unit,
     onFilterChange: (String) -> Unit,
+    onChipsChange: (List<String>) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onClear: () -> Unit,
@@ -98,37 +108,39 @@ fun FichierScreen(
     fun share() {
         val text = state.allLinks().joinToString("\n")
         if (text.isBlank()) {
-            Toast.makeText(context, "공유할 1fichier 주소가 없습니다", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "공유할 주소가 없습니다", Toast.LENGTH_SHORT).show()
             return
         }
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_TEXT, text)
         }
-        context.startActivity(Intent.createChooser(intent, "1fichier 주소 공유"))
+        context.startActivity(Intent.createChooser(intent, "주소 공유"))
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "지니스크랩",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = JiniColors.OnDark,
-                )
-                Text(
-                    text = "1fichier 주소 추출",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = JiniColors.Mint,
-                )
-            }
-            IconButton(onClick = onOpenSettings) {
-                Icon(Icons.Filled.Settings, contentDescription = "설정", tint = JiniColors.Muted)
+        if (showHeader) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 18.dp, end = 8.dp, top = 14.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "지니스크랩",
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = JiniColors.OnDark,
+                    )
+                    Text(
+                        text = "1피처 주소 추출",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JiniColors.Mint,
+                    )
+                }
+                IconButton(onClick = onOpenSettings) {
+                    Icon(Icons.Filled.Settings, contentDescription = "설정", tint = JiniColors.Muted)
+                }
             }
         }
 
@@ -147,9 +159,11 @@ fun FichierScreen(
                     address = address,
                     keyword = keyword,
                     count = count,
+                    chips = chips,
                     onAddressChange = onAddressChange,
                     onKeywordChange = onKeywordChange,
                     onCountChange = onCountChange,
+                    onChipsChange = onChipsChange,
                     running = running,
                     state = state,
                     onStart = onStart,
@@ -218,9 +232,11 @@ private fun InputCard(
     address: String,
     keyword: String,
     count: String,
+    chips: List<String>,
     onAddressChange: (String) -> Unit,
     onKeywordChange: (String) -> Unit,
     onCountChange: (String) -> Unit,
+    onChipsChange: (List<String>) -> Unit,
     running: Boolean,
     state: FichierState,
     onStart: () -> Unit,
@@ -282,6 +298,12 @@ private fun InputCard(
                 keyboardActions = KeyboardActions(onSearch = { if (!running) onStart() }),
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.height(12.dp))
+            FilterChipsField(
+                chips = chips,
+                enabled = !running,
+                onChange = onChipsChange,
+            )
             val preview = FichierSearchUrl.build(address, keyword)
             if (preview.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
@@ -324,9 +346,114 @@ private fun InputCard(
                         Spacer(Modifier.width(8.dp))
                         Text("추출 중지")
                     } else {
-                        Text("1fichier 주소 추출 시작")
+                        Text("스크래핑 시작")
                     }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * 조회 조건의 다중 필터 칩(OR).
+ *
+ * - 문구를 공백으로 쪼개지 않고 입력한 그대로 한 칩으로 담습니다.
+ * - 추가한 칩 중 **하나라도** 상세 페이지 제목·지원 언어에 들어 있으면 통과(OR)하고,
+ *   하나도 맞지 않으면 경유 링크 추적을 생략해 훨씬 빨리 끝납니다.
+ */
+@Composable
+private fun FilterChipsField(
+    chips: List<String>,
+    enabled: Boolean,
+    onChange: (List<String>) -> Unit,
+) {
+    var draft by rememberSaveable { mutableStateOf("") }
+
+    fun commit() {
+        val next = FichierChips.add(chips, draft)
+        if (next != chips) onChange(next)
+        draft = ""
+    }
+
+    Text(
+        text = "조회 필터 (하나라도 맞으면 통과 · OR)",
+        style = MaterialTheme.typography.labelMedium,
+        color = JiniColors.Muted,
+    )
+    Spacer(Modifier.height(6.dp))
+    if (chips.isNotEmpty()) {
+        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(chips, key = { it }) { chip ->
+                FilterChipPill(text = chip, enabled = enabled) {
+                    onChange(chips.filterNot { it == chip })
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        OutlinedTextField(
+            value = draft,
+            onValueChange = { input -> draft = input.replace('\n', ' ') },
+            label = { Text("필터 추가") },
+            placeholder = { Text("예: Korean") },
+            singleLine = true,
+            enabled = enabled && chips.size < FichierRequest.MAX_FILTERS,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+            keyboardActions = KeyboardActions(onDone = { commit() }),
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        OutlinedButton(
+            onClick = { commit() },
+            enabled = enabled && draft.isNotBlank() &&
+                chips.size < FichierRequest.MAX_FILTERS && !FichierChips.contains(chips, draft.trim()),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Text("추가")
+        }
+    }
+    Text(
+        text = if (chips.isEmpty()) {
+            "공백으로 쪼개지 않고 입력한 문구 그대로 담습니다. 비워 두면 모두 통과합니다."
+        } else {
+            "칩 ${chips.size}개 · 하나라도 들어 있으면 통과합니다. 맞지 않는 글은 경유 링크 추적을 생략해 빨라집니다."
+        },
+        style = MaterialTheme.typography.labelSmall,
+        color = JiniColors.Muted,
+        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
+    )
+}
+
+/** 칩 하나 — 문구 + `×` 삭제 단추. */
+@Composable
+private fun FilterChipPill(text: String, enabled: Boolean, onRemove: () -> Unit) {
+    Surface(
+        color = JiniColors.SurfaceHigh,
+        shape = RoundedCornerShape(50),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, end = 2.dp, top = 2.dp, bottom = 2.dp),
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.labelLarge,
+                color = JiniColors.OnDark,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(
+                onClick = onRemove,
+                enabled = enabled,
+                modifier = Modifier.size(26.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "필터 삭제",
+                    tint = JiniColors.Muted,
+                    modifier = Modifier.size(15.dp),
+                )
             }
         }
     }
@@ -480,9 +607,9 @@ private fun GuideCard() {
             Spacer(Modifier.height(6.dp))
             listOf(
                 "1. 주소 + 검색어로 목록을 먼저 받습니다. 조회 건수를 비우면 끝까지, 쓰면 그 수만큼 받습니다.",
-                "2. 각 글의 상세 페이지에서 접힌 다운로드 영역까지 열어 1fichier 링크를 찾습니다.",
-                "3. 링크는 CUSA57767 – USA 같은 코드·지역 묶음으로 모으고, 지원 언어를 함께 보여 줍니다.",
-                "4. 중간 경유 페이지(다운로드 아카이브 등)를 따라가 최종 1fichier.com 주소만 모읍니다.",
+                "2. 조회 필터 칩을 넣으면 상세 페이지 제목·지원 언어를 먼저 보고, 하나도 맞지 않으면 경유 링크 확인을 생략합니다.",
+                "3. 각 글의 상세 페이지에서 접힌 다운로드 영역까지 열어 주소를 찾습니다.",
+                "4. 찾은 주소는 CUSA57767 – USA 같은 코드·지역 묶음과 지원 언어로 모아 보여 줍니다.",
                 "5. 찾는 즉시 아래에 하나씩 쌓이고, 앱을 나가도 백그라운드에서 계속됩니다.",
             ).forEach { line ->
                 Text(

@@ -34,10 +34,6 @@ object MateSearch {
         var bestScore = -1
         for (m in replies) {
             val after = board.moved(m)
-            if (Rules.isBikjang(after)) {
-                // 빅장은 무승부라 공격 측 입장에서 실패 — 수비가 가장 좋아하는 수입니다.
-                return m
-            }
             val survival = survivePlies(after, defender.other, plies - 1)
             if (survival > bestScore) {
                 bestScore = survival
@@ -68,7 +64,6 @@ object MateSearch {
         val defender = attacker.other
         for (m in orderedMoves(board, attacker)) {
             val after = board.moved(m)
-            if (Rules.isBikjang(after)) continue
             val replies = Rules.legalMoves(after, defender)
             if (replies.isEmpty()) {
                 // 장군인데 둘 곳이 없으면 외통수, 아니면 무승부(스테일메이트)라 정답이 아닙니다.
@@ -80,10 +75,6 @@ object MateSearch {
             var allGood = true
             for (reply in orderedMoves(after, defender)) {
                 val after2 = after.moved(reply)
-                if (Rules.isBikjang(after2)) {
-                    allGood = false
-                    break
-                }
                 val line = attackerWin(after2, attacker, plies - 2, guard + 1)
                 if (line == null) {
                     allGood = false

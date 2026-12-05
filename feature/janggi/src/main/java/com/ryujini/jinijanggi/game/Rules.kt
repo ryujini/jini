@@ -10,7 +10,7 @@ package com.ryujini.jinijanggi.game
  *  - 사·궁은 궁성 안에서만, 궁성 사선도 이용합니다.
  *  - 차·포는 궁성 사선을 따라갈 수 있습니다.
  *  - 졸·병은 앞·옆으로 가고, 상대 궁성 사선에서는 앞쪽 대각선으로 잡을 수 있습니다.
- *  - 한수쉼(패스)이 있고, 빅장은 무승부입니다.
+ *  - 한수쉼(패스)이 있습니다.
  */
 object Rules {
 
@@ -234,22 +234,6 @@ object Rules {
             }
         }
         return false
-    }
-
-    /** 두 궁이 같은 세로줄에서 사이에 아무 기물도 없이 마주 보는가(빅장). */
-    fun isBikjang(board: Board): Boolean {
-        val a = board.kingSquare(Side.CHO)
-        val b = board.kingSquare(Side.HAN)
-        if (a < 0 || b < 0) return false
-        val ax = a % Board.WIDTH
-        val ay = a / Board.WIDTH
-        val bx = b % Board.WIDTH
-        val by = b / Board.WIDTH
-        if (ax != bx) return false
-        val from = minOf(ay, by) + 1
-        val to = maxOf(ay, by) - 1
-        for (y in from..to) if (board.at(ax, y) != null) return false
-        return true
     }
 
     fun material(board: Board, side: Side): Int =

@@ -62,6 +62,12 @@ class SettingsStore(context: Context) {
         keyword = prefs.getString(KEY_KEYWORD, null).orEmpty(),
         count = prefs.getString(KEY_COUNT, null).orEmpty(),
         filter = prefs.getString(KEY_FILTER, null).orEmpty(),
+        chips = prefs.getString(KEY_CHIPS, null)
+            .orEmpty()
+            .split('\n')
+            .map { it.trim() }
+            .filter { it.isNotEmpty() },
+        source = prefs.getString(KEY_SOURCE, null).orEmpty(),
     )
 
     fun setLastQuery(query: QueryMemory) {
@@ -70,6 +76,8 @@ class SettingsStore(context: Context) {
             .putString(KEY_KEYWORD, query.keyword)
             .putString(KEY_COUNT, query.count)
             .putString(KEY_FILTER, query.filter)
+            .putString(KEY_CHIPS, query.chips.joinToString("\n"))
+            .putString(KEY_SOURCE, query.source)
             .apply()
     }
 
@@ -88,6 +96,8 @@ class SettingsStore(context: Context) {
         private const val KEY_KEYWORD = "last_keyword"
         private const val KEY_COUNT = "last_count"
         private const val KEY_FILTER = "last_filter"
+        private const val KEY_CHIPS = "last_chips"
+        private const val KEY_SOURCE = "last_source"
     }
 }
 
@@ -97,4 +107,8 @@ data class QueryMemory(
     val keyword: String = "",
     val count: String = "",
     val filter: String = "",
+    /** 조회 조건의 다중 필터 칩(OR) — 줄바꿈으로 이어 저장합니다. */
+    val chips: List<String> = emptyList(),
+    /** 마지막으로 고른 조회 대상(구글/네이버/1피처). */
+    val source: String = "",
 )

@@ -103,7 +103,7 @@ data class Level(
     }
 }
 
-enum class EndKind { NONE, CHECKMATE, STALEMATE, RESIGN, SCORE, BIKJANG, TIMEOUT, REPETITION, AI_RESIGN }
+enum class EndKind { NONE, CHECKMATE, STALEMATE, RESIGN, SCORE, TIMEOUT, REPETITION, AI_RESIGN }
 
 data class GameStatus(
     val kind: EndKind = EndKind.NONE,

@@ -5,7 +5,7 @@ package com.ryujini.jinijanggi.game
  *
  * 한국 장기 규칙:
  *  - 같은 판면이 3회 반복되게 만드는 **연속 장군**은 둘 수 없습니다(반칙).
- *  - 장군이 아닌 **3회 동수 반복**은 무승부입니다(빅장과 같은 처리).
+ *  - 장군이 아닌 **3회 동수 반복**은 무승부입니다.
  *
  * 판면은 "기물 배치 + 둘 차례"로만 만들고, 수 번호·잡은 알 같은 것은 넣지 않습니다.
  */
@@ -44,7 +44,7 @@ class RepetitionState {
 
     /** 수를 하나 기록합니다. [after] 는 그 수를 둔 뒤의 판, [nextTurn] 은 그 뒤 차례. */
     fun record(after: Board, nextTurn: Side, mover: Side) {
-        val gaveCheck = !Rules.isBikjang(after) && Rules.inCheck(after, nextTurn)
+        val gaveCheck = Rules.inCheck(after, nextTurn)
         positions.add(PositionKey.of(after, nextTurn))
         moveChecks.add(gaveCheck)
         movers.add(mover)

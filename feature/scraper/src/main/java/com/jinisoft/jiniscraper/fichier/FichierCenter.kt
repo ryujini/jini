@@ -158,7 +158,11 @@ object FichierCenter {
                             currentUrl = current.detailUrl,
                         ),
                     )
-                    val resolved = coordinator.resolveItem(current, referer = _state.value.searchUrl.ifBlank { null }) { updated ->
+                    val resolved = coordinator.resolveItem(
+                        item = current,
+                        referer = _state.value.searchUrl.ifBlank { null },
+                        filters = _state.value.request?.filters.orEmpty(),
+                    ) { updated ->
                         val list = items.toMutableList()
                         val at = list.indexOfFirst { it.id == updated.id }
                         if (at >= 0) list[at] = updated

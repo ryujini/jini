@@ -52,6 +52,12 @@ dependencies {
     // 온디바이스 얼굴 메시 · 포즈 (Face Landmarker 468점 + Pose Landmarker Heavy)
     implementation("com.google.mediapipe:tasks-vision:0.10.14")
 
+    // v1.0.6 원클릭 인물 보정 — ML Kit 얼굴·포즈·사람(셀피) 분할 + Task 을 코루틴으로
+    implementation("com.google.mlkit:face-detection:16.1.7")
+    implementation("com.google.mlkit:pose-detection:18.0.0-beta5")
+    implementation("com.google.mlkit:segmentation-selfie:16.0.0-beta6")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.8.0")
+
     // 온디바이스 글자 인식 (한국어 + 라틴 문자)
     implementation("com.google.mlkit:text-recognition-korean:16.0.1")
     implementation("com.google.mlkit:text-recognition:16.0.1")

@@ -25,24 +25,24 @@ enum class CropKind(
     val radius: Float,
     val koreanName: String
 ) {
-    // 대 바구니 (1점)
-    WATERMELON(BasketSize.LARGE, 1, 0.62f, 0.086f, "수박"),
-    KOREAN_MELON(BasketSize.LARGE, 1, 0.56f, 0.078f, "참외"),
+    // 대 바구니 (1점) — 지름 0.19~0.21 로 중·소와 확실히 구분됩니다.
+    WATERMELON(BasketSize.LARGE, 1, 0.62f, 0.105f, "수박"),
+    KOREAN_MELON(BasketSize.LARGE, 1, 0.56f, 0.095f, "참외"),
 
-    // 중 바구니 (3점)
-    POTATO(BasketSize.MEDIUM, 3, 1.00f, 0.058f, "감자"),
-    SWEET_POTATO(BasketSize.MEDIUM, 3, 0.92f, 0.055f, "고구마"),
-    PEAR(BasketSize.MEDIUM, 3, 0.98f, 0.060f, "배"),
-    PEACH(BasketSize.MEDIUM, 3, 1.04f, 0.056f, "복숭아"),
-    COCONUT(BasketSize.MEDIUM, 3, 0.88f, 0.062f, "코코넛"),
+    // 중 바구니 (3점) — 지름 0.116~0.128
+    POTATO(BasketSize.MEDIUM, 3, 1.00f, 0.062f, "감자"),
+    SWEET_POTATO(BasketSize.MEDIUM, 3, 0.92f, 0.060f, "고구마"),
+    PEAR(BasketSize.MEDIUM, 3, 0.98f, 0.064f, "배"),
+    PEACH(BasketSize.MEDIUM, 3, 1.04f, 0.061f, "복숭아"),
+    COCONUT(BasketSize.MEDIUM, 3, 0.88f, 0.058f, "코코넛"),
 
-    // 소 바구니 (5점)
-    CHESTNUT(BasketSize.SMALL, 5, 1.65f, 0.043f, "밤"),
-    GRAPE(BasketSize.SMALL, 5, 1.52f, 0.044f, "포도"),
-    CHERRY(BasketSize.SMALL, 5, 1.72f, 0.038f, "체리"),
-    PLUM(BasketSize.SMALL, 5, 1.60f, 0.042f, "자두"),
-    TANGERINE(BasketSize.SMALL, 5, 1.55f, 0.045f, "귤"),
-    APPLE(BasketSize.SMALL, 5, 1.58f, 0.046f, "사과");
+    // 소 바구니 (5점) — 지름 0.060~0.072 로 눈에 띄게 작습니다.
+    CHESTNUT(BasketSize.SMALL, 5, 1.65f, 0.034f, "밤"),
+    GRAPE(BasketSize.SMALL, 5, 1.52f, 0.033f, "포도"),
+    CHERRY(BasketSize.SMALL, 5, 1.72f, 0.030f, "체리"),
+    PLUM(BasketSize.SMALL, 5, 1.60f, 0.036f, "자두"),
+    TANGERINE(BasketSize.SMALL, 5, 1.55f, 0.032f, "귤"),
+    APPLE(BasketSize.SMALL, 5, 1.58f, 0.035f, "사과");
 
     /** 형광(네온) 버전의 발광 색. */
     val neonColorArgb: Long
