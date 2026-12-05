@@ -3,6 +3,7 @@ package com.jinisoft.jiniscraper.ui
 import android.content.Intent
 import android.widget.Toast
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jiniscraper.core.FilterMode
 import com.jinisoft.jiniscraper.fichier.FichierChips
 import com.jinisoft.jiniscraper.fichier.FichierFilter
 import com.jinisoft.jiniscraper.fichier.FichierGroup
@@ -85,10 +87,13 @@ fun FichierScreen(
     count: String,
     filters: List<String>,
     showHeader: Boolean = true,
+    /** v1.0.8: 결과 필터를 합집합(OR)·교집합(AND) 중 무엇으로 볼지. */
+    filterMode: FilterMode = FilterMode.OR,
     onAddressChange: (String) -> Unit,
     onKeywordChange: (String) -> Unit,
     onCountChange: (String) -> Unit,
     onFiltersChange: (List<String>) -> Unit,
+    onFilterModeChange: (FilterMode) -> Unit = {},
     onStart: () -> Unit,
     onStop: () -> Unit,
     onClear: () -> Unit,
@@ -100,7 +105,7 @@ fun FichierScreen(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val running = state.phase == FichierPhase.RUNNING
-    val visibleItems = FichierFilter.apply(state.items, filters)
+    val visibleItems = FichierFilter.apply(state.items, filters, filterMode)
 
     fun copy(text: String) {
         clipboard.setText(AnnotatedString(text))
@@ -187,6 +192,8 @@ fun FichierScreen(
                 item(key = "filter") {
                     FilterCard(
                         chips = filters,
+                        mode = filterMode,
+                        onModeChange = onFilterModeChange,
                         onChange = onFiltersChange,
                         shown = visibleItems.size,
                         total = state.items.size,
@@ -392,6 +399,8 @@ private fun FilterChipPill(text: String, enabled: Boolean, onRemove: () -> Unit)
 @Composable
 private fun FilterCard(
     chips: List<String>,
+    mode: FilterMode,
+    onModeChange: (FilterMode) -> Unit,
     onChange: (List<String>) -> Unit,
     shown: Int,
     total: Int,
@@ -411,10 +420,29 @@ private fun FilterCard(
     ) {
         Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Text(
-                text = "결과 필터 (하나라도 맞으면 통과 · OR)",
+                text = "결과 필터 (" + mode.label + ")",
                 style = MaterialTheme.typography.labelMedium,
                 color = JiniColors.Muted,
             )
+            Spacer(Modifier.height(6.dp))
+            // v1.0.8: 합집합(OR) / 교집합(AND) 을 골라 볼 수 있습니다.
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterMode.entries.forEach { item ->
+                    val selected = item == mode
+                    Surface(
+                        color = if (selected) JiniColors.Mint else JiniColors.SurfaceHigh,
+                        shape = RoundedCornerShape(50),
+                        modifier = Modifier.clickable { onModeChange(item) },
+                    ) {
+                        Text(
+                            text = item.label,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (selected) JiniColors.OnMint else JiniColors.OnDark,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(6.dp))
             if (chips.isNotEmpty()) {
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -453,7 +481,7 @@ private fun FilterCard(
                 text = if (chips.isEmpty()) {
                     "결과 ${total}개 · 제목·묶음 제목·라벨·지원 언어에서 찾습니다 (대소문자 무시)"
                 } else {
-                    "결과 ${shown}개 / 전체 ${total}개 · 칩 중 하나라도 들어 있으면 통과(OR) · 대소문자 무시"
+                    "결과 ${shown}개 / 전체 ${total}개 · " + mode.label + " · 대소문자 무시"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = JiniColors.Muted,

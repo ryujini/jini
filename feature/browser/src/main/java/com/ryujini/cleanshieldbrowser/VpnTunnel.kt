@@ -104,10 +104,12 @@ object VpnTunnel {
      * 터널을 잡았는데 엔진이 붙지 못하면 트래픽이 갈 곳이 없어 먹통이 됩니다. 기다리기만 하지
      * 않고, 시간이 지나면 **끊고 실패 사유를 보여 줍니다**.
      *
-     * v1.0.7: 서버 한 대를 기다리는 시간을 60초로 늘렸으므로, 이 안전선도 그보다 길게(65초) 둡니다.
-     * (60초가 되기 전에 우리가 먼저 끊어 버리면 "서버당 60초"가 지켜지지 않습니다.)
+     * v1.0.8: 서버 한 대를 기다리는 시간을 **2분(120초)** 으로 늘렸으므로, 이 안전선도 그보다
+     * 조금 길게(125초) 둡니다. (2분이 되기 전에 이 시계가 먼저 끊어 버리면 "서버당 2분"이
+     * 지켜지지 않습니다. 실제로는 [VpnFastConnect] 가 서버당 2분과 IP 할당 뒤 15초로 먼저
+     * 판단해 다음 서버로 넘어갑니다.)
      */
-    const val CONNECT_TIMEOUT_MS = 65_000L
+    const val CONNECT_TIMEOUT_MS = 125_000L
 
     /**
      * v2.3.3 (VPN 끊김 수정): `conn.stop()` 을 보낸 뒤 기기의 VPN 인터페이스가 실제로 내려갈 때까지
@@ -227,7 +229,7 @@ object VpnTunnel {
                 JiniVpnNotification::class.java.name,
                 emptyArray()
             )
-            VpnLog.add("WAIT", "OpenVPN 엔진에 설정을 넘겼습니다. 응답을 기다립니다 (최대 60초)")
+            VpnLog.add("WAIT", "OpenVPN 엔진에 설정을 넘겼습니다. 응답을 기다립니다 (최대 2분)")
             startIpWatch(app)
             null
         } catch (t: Throwable) {
@@ -290,12 +292,12 @@ object VpnTunnel {
         val now = phase ?: readPhase(context)
         if (now != VpnPhase.CONNECTING && now != VpnPhase.RECONNECTING) return
         val app = context.applicationContext
-        VpnLog.add("FAIL", "65초 안에 서버와 연결되지 않아 스스로 끊습니다")
+        VpnLog.add("FAIL", "2분이 넘도록 서버와 연결되지 않아 스스로 끊습니다")
         // 먼저 터널을 닫아야 폰 인터넷이 살아납니다(연결된 척 남겨 두지 않습니다).
         // v2.3.3: 끊기가 비동기가 되었으므로, **다 내려간 뒤에** 사유를 남깁니다.
         disconnect(app) {
             if (isOn(app)) return@disconnect
-            problemText = "65초 안에 서버와 연결되지 않아 스스로 끊었어요. [▶ 시작] 로 다시 시도해 주세요"
+            problemText = "2분 안에 서버와 연결되지 않아 스스로 끊었어요. [▶ 시작] 로 다시 시도해 주세요"
             setPhase(app, VpnPhase.ERROR)
         }
     }

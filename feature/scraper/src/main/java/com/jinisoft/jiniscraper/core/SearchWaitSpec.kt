@@ -127,8 +127,34 @@ object SearchWaitSpec {
     private fun isNaverResultLink(host: String, url: String, searchHost: String): Boolean {
         if (host.endsWith("pstatic.net")) return false
         if (NewsDetector.isNewsHost(host)) return true
+        // v1.0.8: 네이버 통합검색의 블로그·카페·지식iN·포스트 글도 '결과'입니다.
+        if (isNaverContentHost(host)) return true
         return host != searchHost && !host.endsWith(".naver.com")
     }
+
+    /**
+     * v1.0.8: 네이버 통합검색에서 **결과 글**로 볼 수 있는 네이버 호스트.
+     * (예전에는 `.naver.com` 을 통째로 빼서, 통합검색에서 블로그·카페 결과를 모두 잃었습니다.)
+     */
+    private val NAVER_CONTENT_HOSTS = setOf(
+        "blog.naver.com",
+        "m.blog.naver.com",
+        "cafe.naver.com",
+        "m.cafe.naver.com",
+        "kin.naver.com",
+        "m.kin.naver.com",
+        "post.naver.com",
+        "m.post.naver.com",
+        "tv.naver.com",
+        "in.naver.com",
+        "series.naver.com",
+        "m.series.naver.com",
+        "smartstore.naver.com",
+        "m.smartstore.naver.com",
+        "dict.naver.com",
+    )
+
+    fun isNaverContentHost(host: String): Boolean = host in NAVER_CONTENT_HOSTS
 
     /**
      * 정적으로 받은 페이지가 '검색 결과처럼 보이지만 실제 결과 링크는 없는' 경우

@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -36,6 +37,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jinisoft.jiniscraper.core.FilterMode
 import com.jinisoft.jiniscraper.data.ExternalNetwork
 import com.jinisoft.jiniscraper.data.QueryMemory
 import com.jinisoft.jiniscraper.data.SettingsStore
@@ -103,6 +105,10 @@ class MainActivity : ComponentActivity() {
                 val updateManager = remember { UpdateManager(context) }
                 var showSettings by rememberSaveable { mutableStateOf(false) }
                 var viewerUrl by rememberSaveable { mutableStateOf<String?>(null) }
+                // v1.0.8: 결과 목록의 스크롤 위치를 화면 전환(보기/설정)에도 유지합니다.
+                val resultListState = rememberLazyListState()
+                // v1.0.8: 결과 필터의 합집합(OR)·교집합(AND) 선택을 기억합니다.
+                var filterMode by rememberSaveable { mutableStateOf(FilterMode.OR) }
                 val scrapeOptions = remember { store.scrapeOptions() }
 
                 // 입력란 기본값: 지난번에 돌린 조건이 있으면 그대로, 없으면 기억해 둔 값·테스트용 기본값.
@@ -187,6 +193,7 @@ class MainActivity : ComponentActivity() {
 
                     when {
                         viewerUrl != null -> LinkViewerScreen(
+                            // v1.0.8: 링크를 바꿔 열 때 이전 WebView 화면이 남지 않도록 링크별로 새로 그립니다.
                             url = viewerUrl.orEmpty(),
                             onClose = { viewerUrl = null },
                         )
@@ -246,6 +253,8 @@ class MainActivity : ComponentActivity() {
                                         onClear = { ScrapeCenter.clear() },
                                         onOpenSettings = { showSettings = true },
                                         onOpenLink = { link -> viewerUrl = link },
+                                        // v1.0.8: 내용을 보고 돌아와도 스크롤 위치가 그대로입니다.
+                                        listState = resultListState,
                                     )
                                 } else {
                                     FichierScreen(
@@ -255,6 +264,8 @@ class MainActivity : ComponentActivity() {
                                         count = count,
                                         filters = filterChips,
                                         showHeader = false,
+                                        filterMode = filterMode,
+                                        onFilterModeChange = { filterMode = it },
                                         onAddressChange = { address = it },
                                         onKeywordChange = { keyword = it },
                                         onCountChange = { count = it },

@@ -174,6 +174,66 @@ object VpnGate {
         .thenBy { if (it.pingMs <= 0) Int.MAX_VALUE else it.pingMs }
 
     /**
+     * v1.0.8: 서버가 내준 `.ovpn` 의 `remote` 줄(주소·포트·통신 방식).
+     *
+     * VPNGate 는 서버마다 **TCP 443** 을 주는 곳이 많지만, UDP 1194 나 다른 포트를 주는
+     * 서버도 있습니다. 같은 경로(TCP 443)만 계속 붙어 보면 그 경로가 막혔을 때 모든 후보가
+     * 똑같이 실패하므로, 후보를 고를 때 이 값으로 통신 방식을 나눠 봅니다.
+     */
+    data class Remote(val host: String, val port: Int, val protocol: String)
+
+    /** `.ovpn` 글에서 첫 `remote` 줄을 읽습니다(순수 계산, 단위 테스트로 고정). */
+    fun parseRemote(profile: String): Remote? {
+        val line = profile.lineSequence()
+            .map { it.trim() }
+            .firstOrNull { it.startsWith("remote ") }
+            ?: return null
+        val parts = line.split(Regex("\\s+"))
+        val host = parts.getOrNull(1)?.takeIf { it.isNotBlank() } ?: return null
+        val port = parts.getOrNull(2)?.toIntOrNull() ?: VpnProfile.DEFAULT_PORT
+        val protocol = parts.getOrNull(3)?.trim()?.takeIf { it.isNotBlank() }
+            ?: VpnProfile.DEFAULT_PROTOCOL
+        return Remote(host = host, port = port, protocol = protocol.lowercase(java.util.Locale.ROOT))
+    }
+
+    /**
+     * 이 서버를 시도할 때 쓰는 통신 방식 이름 — `UDP 1194`, `TCP 443` 처럼.
+     * 설정을 읽지 못하면 빈 문자열입니다(모르는 값을 지어내지 않습니다).
+     */
+    fun transportOf(server: Server): String {
+        val remote = parseRemote(decodeConfig(server.configBase64)) ?: return ""
+        return remote.protocol.uppercase(java.util.Locale.ROOT) + " " + remote.port
+    }
+
+    /**
+     * **빠른 연결 시도 순서** (v1.0.8, 사용자 요구 4).
+     *
+     * 점수가 높은 서버를 먼저 보되, **바로 앞 후보와 통신 방식(포트·프로토콜)이 겹치지 않는**
+     * 서버를 먼저 고릅니다. TCP 443 만 연달아 붙어 보면 그 경로가 막혔을 때 후보 전부가 같은
+     * 이유로 실패하므로, UDP·다른 포트 후보가 앞쪽에서 함께 시험되게 합니다.
+     *
+     * 통신 방식이 하나뿐이면 점수 순 그대로입니다.
+     */
+    fun fastConnectOrder(
+        servers: List<Server>,
+        transport: (Server) -> String = { transportOf(it) }
+    ): List<Server> {
+        if (servers.size <= 2) return servers.sortedWith(bestFirst)
+        // 설정을 여러 번 풀지 않도록 서버마다 한 번씩만 읽습니다.
+        val labels = servers.associateWith { transport(it) }
+        val remaining = servers.sortedWith(bestFirst).toMutableList()
+        val out = ArrayList<Server>(remaining.size)
+        var last: String? = null
+        while (remaining.isNotEmpty()) {
+            val pick = remaining.firstOrNull { labels[it] != last } ?: remaining.first()
+            out.add(pick)
+            remaining.remove(pick)
+            last = labels[pick]
+        }
+        return out
+    }
+
+    /**
      * 가장 빠른 서버: 속도·지연·접속자 수를 합친 [rankScore] 가 높은 순 (v2.3.3).
      */
     fun fastest(servers: List<Server>): Server? =

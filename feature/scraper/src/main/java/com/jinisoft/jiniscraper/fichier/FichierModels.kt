@@ -1,5 +1,7 @@
 package com.jinisoft.jiniscraper.fichier
 
+import com.jinisoft.jiniscraper.core.FilterMode
+
 /**
  * 1fichier 주소 추출 요청.
  *
@@ -202,7 +204,8 @@ object FichierFilter {
             .filter { it.isNotEmpty() }
             .map { it.lowercase() }
 
-    fun matches(item: FichierItem, chips: List<String>): Boolean = apply(listOf(item), chips).isNotEmpty()
+    fun matches(item: FichierItem, chips: List<String>, mode: FilterMode = FilterMode.OR): Boolean =
+        apply(listOf(item), chips, mode).isNotEmpty()
 
     /** 글 하나에서 검색에 쓰는 글자 전부(글 제목 + 묶음 제목 + 라벨 + 언어). */
     fun haystack(item: FichierItem): String = buildString {
@@ -216,8 +219,16 @@ object FichierFilter {
         }
     }.lowercase()
 
-    /** 필터 칩을 적용한 항목 목록. 묶음 단위로 일부만 맞으면 그 묶음만 남깁니다. */
-    fun apply(items: List<FichierItem>, chips: List<String>): List<FichierItem> {
+    /**
+     * 필터 칩을 적용한 항목 목록. 묶음 단위로 일부만 맞으면 그 묶음만 남깁니다.
+     *
+     * v1.0.8: [mode] 로 합집합(OR)·교집합(AND) 을 고를 수 있습니다(기본값은 예전과 같은 OR).
+     */
+    fun apply(
+        items: List<FichierItem>,
+        chips: List<String>,
+        mode: FilterMode = FilterMode.OR,
+    ): List<FichierItem> {
         val words = chips
             .mapNotNull { chip -> chip.trim().takeIf { it.isNotEmpty() } }
             .map { it.lowercase() }
@@ -225,12 +236,9 @@ object FichierFilter {
         return items.mapNotNull { item ->
             val itemText = (item.title + "\n" + item.languages).lowercase()
             // v1.0.7: 칩 중 하나라도 들어 있으면 통과(OR), 대소문자 구분 없음.
-            val wholeItemMatches = words.any { word -> itemText.contains(word) }
-            if (wholeItemMatches) return@mapNotNull item
-            val kept = item.groups().filter { group ->
-                val text = groupText(group)
-                words.any { word -> text.contains(word) }
-            }
+            // v1.0.8: AND 를 고르면 칩이 모두 들어 있어야 통과.
+            if (mode.matches(words, itemText)) return@mapNotNull item
+            val kept = item.groups().filter { group -> mode.matches(words, groupText(group)) }
             if (kept.isEmpty()) null else item.copy(links = kept.flatMap { it.links })
         }
     }

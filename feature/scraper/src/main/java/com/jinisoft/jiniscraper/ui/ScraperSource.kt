@@ -34,7 +34,7 @@ import com.jinisoft.jiniscraper.ui.theme.JiniColors
  */
 enum class ScraperSource(val label: String, val hint: String) {
     GOOGLE("구글", "키워드로 구글 검색 결과와 그 안의 링크를 모읍니다"),
-    NAVER("네이버", "키워드로 네이버 검색 결과와 기사 링크를 모읍니다"),
+    NAVER("네이버", "키워드로 네이버 통합검색 결과와 기사 링크를 모읍니다"),
     FICHIER("1피처", "목록 사이트에서 다운로드 주소를 찾습니다"),
     ;
 

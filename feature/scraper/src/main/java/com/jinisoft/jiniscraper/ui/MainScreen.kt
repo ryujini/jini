@@ -1,9 +1,12 @@
 package com.jinisoft.jiniscraper.ui
 
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,9 +22,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
@@ -53,6 +61,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -61,6 +70,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -72,6 +83,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jinisoft.jiniscraper.BuildConfig
 import com.jinisoft.jiniscraper.core.DownloadLink
+import com.jinisoft.jiniscraper.core.FilterMode
 import com.jinisoft.jiniscraper.core.LinkKind
 import com.jinisoft.jiniscraper.core.ProcessMode
 import com.jinisoft.jiniscraper.core.ResultFilter
@@ -86,9 +98,15 @@ import com.jinisoft.jiniscraper.core.TargetKind
 import com.jinisoft.jiniscraper.core.VideoDetector
 import com.jinisoft.jiniscraper.data.ExternalNetwork
 import com.jinisoft.jiniscraper.data.UrlHistoryStore
+import com.jinisoft.jiniscraper.net.OkHttpStaticSource
 import com.jinisoft.jiniscraper.scraper.ScrapePhase
 import com.jinisoft.jiniscraper.scraper.ScrapeState
 import com.jinisoft.jiniscraper.ui.theme.JiniColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.util.concurrent.TimeUnit
 
 @Composable
 fun MainScreen(
@@ -105,12 +123,18 @@ fun MainScreen(
     /** 통합 화면(지니스크랩)이 머리·대상 고르기를 이미 그렸으면 끔니다. */
     showHeader: Boolean = true,
     showTargetCard: Boolean = true,
+    /**
+     * v1.0.8: 결과 목록의 스크롤 상태. 내용을 보고 돌아와도 위치가 유지되도록,
+     * 화면을 띄우는 쪽(MainActivity)에서 만들어 넘깁니다.
+     */
+    listState: LazyListState? = null,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val focus = LocalFocusManager.current
     val snackbar = remember { SnackbarHostState() }
     val urlHistoryStore = remember { UrlHistoryStore(context) }
+    val lazyState = listState ?: rememberLazyListState()
 
     var targetKind by rememberSaveable(initialTarget) { mutableStateOf(initialTarget) }
     var keyword by rememberSaveable { mutableStateOf("삼성전자") }
@@ -123,11 +147,24 @@ fun MainScreen(
     var depth by rememberSaveable { mutableStateOf(2) }
     var error by remember { mutableStateOf<String?>(null) }
     var resultKind by rememberSaveable { mutableStateOf(ResultKind.ALL) }
+    // v1.0.8: 결과 글자 필터(칩)와 합집합(OR)·교집합(AND) 선택. 여러 줄 글자로 저장해 되살립니다.
+    var filterChipsText by rememberSaveable { mutableStateOf("") }
+    var filterMode by rememberSaveable { mutableStateOf(FilterMode.OR) }
+    val filterChips = remember(filterChipsText) {
+        filterChipsText.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+    }
     var urlHistory by remember { mutableStateOf(urlHistoryStore.list()) }
 
     val busy = state.isActive
     val result = state.result ?: state.partialResult
-    val visibleLinks = if (result != null) ResultFilter.apply(result, resultKind) else emptyList()
+    val kindLinks = if (result != null) ResultFilter.apply(result, resultKind) else emptyList()
+    val visibleLinks = if (result != null) {
+        ResultFilter.filterText(kindLinks, filterChips, filterMode)
+    } else {
+        emptyList()
+    }
+    // 결과 목록은 '어느 결과에서 나온 내용인지' 보이도록 부모-자식으로 묶어 그립니다(v1.0.8).
+    val linkTree = remember(visibleLinks) { buildLinkTree(visibleLinks) }
 
     fun copy(text: String, message: String) {
         runCatching { clipboard.setText(AnnotatedString(text)) }
@@ -188,6 +225,7 @@ fun MainScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
+            state = lazyState,
             contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -512,14 +550,28 @@ fun MainScreen(
                                 context.startActivity(Intent.createChooser(share, "스크랩 결과 공유"))
                             }
                         },
-                        onClear = onClear,
+                                        onClear = onClear,
+                    )
+                }
+
+                // v1.0.8: 결과 글자 필터 — 합집합(OR)은 그대로, 그 아래에서 교집합(AND)도 고를 수 있습니다.
+                item(key = "result-filter") {
+                    ResultTextFilterCard(
+                        chips = filterChips,
+                        mode = filterMode,
+                        shown = visibleLinks.size,
+                        onChange = { next -> filterChipsText = next.joinToString("\n") },
+                        onModeChange = { filterMode = it },
                     )
                 }
 
                 if (visibleLinks.isEmpty()) {
                     item {
                         Text(
-                            text = if (resultKind == ResultKind.ALL) {
+                            text = if (filterChips.isNotEmpty()) {
+                                "'" + filterChips.joinToString(" / ") + "' (" + filterMode.shortLabel +
+                                    ") 에 맞는 결과가 없습니다. 필터를 지우면 전체가 다시 보입니다."
+                            } else if (resultKind == ResultKind.ALL) {
                                 "링크를 찾지 못했습니다. 페이지가 동적이라면 '동적'으로 바꿔 다시 시도해 보세요."
                             } else {
                                 "'${resultKind.label}'에 해당하는 링크가 없습니다. 위 콤보에서 다른 종류를 골라 보세요."
@@ -530,10 +582,21 @@ fun MainScreen(
                     }
                 }
 
-                items(visibleLinks, key = { it.url }) { link ->
+                // v1.0.8: 스크랩한 페이지(요약)를 결과 목록 맨 첫 카드로 보여 줍니다.
+                item(key = "scraped-page") {
+                    ScrapedPageCard(
+                        result = result,
+                        onCopy = { copy(it, "내용을 복사했습니다") },
+                        onOpen = onOpenLink,
+                    )
+                }
+
+                // v1.0.8: 검색 결과(제목·요약) 아래에 그 결과에서 뽑아낸 하위 링크를 묶어 보여 줍니다.
+                items(linkTree) { node ->
                     SearchLinkCard(
-                        link = link,
+                        node = node,
                         onCopy = { copy(it, "주소를 복사했습니다") },
+                        onCopyText = { copy(it, "내용을 복사했습니다") },
                         onOpen = onOpenLink,
                     )
                 }
@@ -667,7 +730,7 @@ private fun TargetCard(targetKind: TargetKind, enabled: Boolean, onSelect: (Targ
                 Text(
                     text = when (targetKind) {
                         TargetKind.GOOGLE -> "키워드로 구글 검색 결과를 모으고, 그 안의 링크를 찾습니다."
-                        TargetKind.NAVER -> "키워드로 네이버 뉴스 검색 결과와 기사 링크를 모읍니다."
+                        TargetKind.NAVER -> "키워드로 네이버 통합검색 결과를 모으고, 그 안의 기사·링크를 찾습니다."
                         TargetKind.URL -> "게시판·자료실 등 원하는 페이지의 링크를 모읍니다."
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -876,51 +939,274 @@ private fun KindComboBox(
     }
 }
 
+/** 결과 목록의 한 마디 — 한 결과와, 그 결과에서 찾은 하위 링크 묶음. */
+private data class LinkNode(val link: SearchLink, val children: List<LinkNode>)
+
+/**
+ * v1.0.8: 결과를 부모-자식으로 묶습니다.
+ *
+ * 검색 결과(SERP)에서 뽑은 결과들은 `parentUrl` 이 검색 페이지이고, 그 결과에서 다시 뽑은
+ * 하위 링크들은 `parentUrl` 이 그 결과 주소입니다. 이 관계로 나무를 만들어, **어느 결과에서
+ * 나온 내용인지** 화면에서 바로 보이게 합니다. (목록에 부모가 없으면 최상위로 둡니다.)
+ */
+private fun buildLinkTree(links: List<SearchLink>): List<LinkNode> {
+    if (links.isEmpty()) return emptyList()
+
+    /** 이 링크가 달아 있을 부모 결과를 찾습니다(주소가 리다이렉트로 조금 달라져도 찾습니다). */
+    fun parentOf(link: SearchLink): SearchLink? {
+        if (link.parentUrl.isBlank()) return null
+        links.firstOrNull { it.url == link.parentUrl }?.let { if (it.url != link.url) return it }
+        // 검색 페이지 주소가 리다이렉트로 달라진 경우: `?` 앞부분이 같은 결과가 **하나뿐일 때만** 부모로 봅니다.
+        val head = link.parentUrl.substringBefore('?')
+        val same = links.filter { it.url.substringBefore('?') == head }
+        return if (same.size == 1 && same.first().url != link.url) same.first() else null
+    }
+
+    val childrenOf = LinkedHashMap<String, MutableList<SearchLink>>()
+    val hasParent = HashSet<String>()
+    for (link in links) {
+        val parent = parentOf(link) ?: continue
+        childrenOf.getOrPut(parent.url) { mutableListOf() }.add(link)
+        hasParent.add(link.url)
+    }
+
+    fun build(link: SearchLink, level: Int): LinkNode {
+        // 두 단계까지만 묶습니다(더 깊은 페이지는 자기 카드 안에서 링크로 보입니다).
+        if (level >= 2) return LinkNode(link, emptyList())
+        val kids = childrenOf[link.url].orEmpty()
+        return LinkNode(link, kids.map { build(it, level + 1) })
+    }
+
+    val roots = links.filter { it.url !in hasParent }
+    return (if (roots.isEmpty()) links else roots).map { build(it, 0) }
+}
+
+/**
+ * v1.0.8: 결과 글자 필터 카드.
+ *
+ * - 입력칸에 문구를 쓰고 **[추가]** 를 누르면 칩이 하나 생깁니다.
+ * - **[합집합 (OR)]** 은 칩 중 하나라도, **[교집합 (AND)]** 은 칩이 모두 들어 있어야 통과합니다.
+ * - 칩의 `×` 를 누르면 지워집니다.
+ */
 @Composable
-private fun SearchLinkCard(
-    link: SearchLink,
+private fun ResultTextFilterCard(
+    chips: List<String>,
+    mode: FilterMode,
+    shown: Int,
+    onChange: (List<String>) -> Unit,
+    onModeChange: (FilterMode) -> Unit,
+) {
+    var draft by rememberSaveable { mutableStateOf("") }
+
+    fun commit() {
+        val text = draft.trim()
+        if (text.isEmpty()) return
+        val exists = chips.any { it.equals(text, ignoreCase = true) }
+        if (!exists) onChange(chips + text)
+        draft = ""
+    }
+
+    SectionCard(title = "결과 필터") {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FilterMode.entries.forEach { item ->
+                val selected = item == mode
+                Surface(
+                    shape = RoundedCornerShape(50),
+                    color = if (selected) JiniColors.Mint else JiniColors.SurfaceHigh,
+                    modifier = Modifier.clickable { onModeChange(item) },
+                ) {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = if (selected) JiniColors.OnMint else JiniColors.OnDark,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = if (mode == FilterMode.OR) {
+                "칩 중 하나라도 들어 있으면 통과합니다. 제목·주소·요약·하위 링크에서 찾습니다."
+            } else {
+                "칩이 모두 들어 있어야 통과합니다. 제목·주소·요약·하위 링크에서 찾습니다."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = JiniColors.Muted,
+        )
+        if (chips.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                items(chips, key = { it }) { chip ->
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = JiniColors.SurfaceHigh,
+                        border = BorderStroke(1.dp, JiniColors.Outline),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(start = 12.dp, end = 2.dp),
+                        ) {
+                            Text(chip, style = MaterialTheme.typography.labelLarge, color = JiniColors.OnDark)
+                            IconButton(
+                                onClick = { onChange(chips.filterNot { it == chip }) },
+                                modifier = Modifier.size(28.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "필터 삭제",
+                                    tint = JiniColors.Muted,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { input -> draft = input.replace('\n', ' ') },
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                label = { Text("필터 키워드") },
+                placeholder = { Text("예: Korean") },
+                shape = RoundedCornerShape(14.dp),
+                colors = fieldColors(),
+            )
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(onClick = { commit() }, shape = RoundedCornerShape(12.dp)) {
+                Text("추가")
+            }
+        }
+        Text(
+            text = "지금 보이는 결과 ${shown}개",
+            style = MaterialTheme.typography.labelSmall,
+            color = JiniColors.Muted,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+    }
+}
+
+/**
+ * v1.0.8: **스크랩한 페이지** 카드 — 결과 목록 맨 첫 자리.
+ *
+ * 무엇을 스크랩했는지(제목·주소·요약/본문 앞부분)와 몇 개를 모았는지 한눈에 보여 줍니다.
+ */
+@Composable
+private fun ScrapedPageCard(
+    result: ScrapeResult,
     onCopy: (String) -> Unit,
     onOpen: (String) -> Unit,
 ) {
+    // 첫 검색 페이지(깊이 1)를 우선, 없으면 결과의 대상 주소를 씁니다.
+    val root = result.links.firstOrNull { it.depth == 1 }
+    val title = root?.title?.takeIf { it.isNotBlank() } ?: result.targetLabel
+    val url = root?.url?.takeIf { it.isNotBlank() } ?: result.targetUrl
+    val summary = root?.snippet?.takeIf { it.isNotBlank() }
+    SectionCard(title = "스크랩한 페이지") {
+        SelectionContainer {
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium)
+                if (summary != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JiniColors.Muted,
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JiniColors.Muted,
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            InfoChip("검색 링크 ${result.links.size}", color = JiniColors.Mint)
+            InfoChip("전체 ${result.fileCount}", color = JiniColors.OnDark)
+            if (result.stats.contentsCollected > 0) {
+                InfoChip("내용 ${result.stats.contentsCollected}곳", color = JiniColors.Muted)
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = { onOpen(url) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+            ) {
+                Text("페이지 열기", color = JiniColors.Mint)
+            }
+            if (summary != null) {
+                TextButton(
+                    onClick = { onCopy(title + "\n" + summary + "\n" + url) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("내용 복사", color = JiniColors.Mint)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 검색 결과 카드. 제목·요약 아래에 그 결과에서 뽑아낸 하위 링크를 묶어 보여 줍니다(v1.0.8).
+ */
+@Composable
+private fun SearchLinkCard(
+    node: LinkNode,
+    onCopy: (String) -> Unit,
+    onCopyText: (String) -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    val link = node.link
     SectionCard {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onOpen(link.url) },
         ) {
-            Text(
-                text = link.title,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            link.snippet?.takeIf { it.isNotBlank() }?.let { snippet ->
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = snippet,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = JiniColors.Muted,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            SelectionContainer {
+                Column {
+                    Text(
+                        text = link.title,
+                        style = MaterialTheme.typography.titleMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    link.snippet?.takeIf { it.isNotBlank() }?.let { snippet ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = snippet,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = JiniColors.Muted,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    link.source?.takeIf { it.isNotBlank() }?.let { source ->
+                        Text(
+                            text = "출처: $source",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = JiniColors.Muted.copy(alpha = 0.85f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = link.url,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JiniColors.Muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            link.source?.takeIf { it.isNotBlank() }?.let { source ->
-                Text(
-                    text = "출처: $source",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = JiniColors.Muted.copy(alpha = 0.85f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = link.url,
-                style = MaterialTheme.typography.bodySmall,
-                color = JiniColors.Muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
         Spacer(Modifier.height(4.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -929,6 +1215,12 @@ private fun SearchLinkCard(
                 contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
             ) {
                 Text("복사", color = JiniColors.Mint)
+            }
+            TextButton(
+                onClick = { onCopyText(cardText(link)) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+            ) {
+                Text("내용 복사", color = JiniColors.Mint)
             }
             TextButton(
                 onClick = { onOpen(link.url) },
@@ -944,14 +1236,6 @@ private fun SearchLinkCard(
                 Spacer(Modifier.width(4.dp))
                 InfoChip("동영상 ${link.videos.size}", color = JiniColors.Video)
             }
-            if (link.news.isNotEmpty()) {
-                Spacer(Modifier.width(4.dp))
-                InfoChip("뉴스 ${link.news.size}", color = JiniColors.News)
-            }
-            if (link.images.isNotEmpty()) {
-                Spacer(Modifier.width(4.dp))
-                InfoChip("사진 ${link.images.size}", color = JiniColors.Image)
-            }
             if (link.others.isNotEmpty()) {
                 Spacer(Modifier.width(4.dp))
                 InfoChip("기타 ${link.others.size}", color = JiniColors.Muted)
@@ -966,6 +1250,199 @@ private fun SearchLinkCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = JiniColors.Muted,
                 modifier = Modifier.padding(top = 6.dp),
+            )
+        }
+        if (node.children.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "이 결과에서 찾은 하위 링크 ${node.children.size}개",
+                style = MaterialTheme.typography.labelMedium,
+                color = JiniColors.Mint,
+            )
+            node.children.forEach { child ->
+                ChildLinkGroup(
+                    node = child,
+                    onCopy = onCopy,
+                    onCopyText = onCopyText,
+                    onOpen = onOpen,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * v1.0.8: 한 결과에서 뽑아낸 **하위 링크 묶음**. 들여쓰기와 왼쪽 선으로 그룹을 보여 주어,
+ * 어느 검색 결과에서 나온 내용인지 한눈에 알 수 있게 합니다.
+ */
+@Composable
+private fun ChildLinkGroup(
+    node: LinkNode,
+    onCopy: (String) -> Unit,
+    onCopyText: (String) -> Unit,
+    onOpen: (String) -> Unit,
+) {
+    val link = node.link
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp, start = 8.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(JiniColors.SurfaceHigh.copy(alpha = 0.55f))
+            .padding(10.dp),
+    ) {
+        SelectionContainer {
+            Column(modifier = Modifier.clickable { onOpen(link.url) }) {
+                Text(
+                    text = link.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = JiniColors.OnDark,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                link.snippet?.takeIf { it.isNotBlank() }?.let { snippet ->
+                    Text(
+                        text = snippet,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JiniColors.Muted,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(
+                    text = link.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JiniColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            TextButton(
+                onClick = { onCopy(link.url) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+            ) {
+                Text("복사", color = JiniColors.Mint)
+            }
+            TextButton(
+                onClick = { onOpen(link.url) },
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+            ) {
+                Text("앱에서 열기", color = JiniColors.Mint)
+            }
+        }
+        link.links.forEach { item ->
+            LinkRow(item = item, onCopy = onCopy, onOpen = onOpen)
+        }
+        node.children.forEach { grandchild ->
+            ChildLinkGroup(
+                node = grandchild,
+                onCopy = onCopy,
+                onCopyText = onCopyText,
+                onOpen = onOpen,
+            )
+        }
+    }
+}
+
+/** 카드의 글자를 한 덩어리로 복사할 때 쓰는 글. */
+private fun cardText(link: SearchLink): String = buildString {
+    append(link.title)
+    link.snippet?.takeIf { it.isNotBlank() }?.let { append('\n').append(it) }
+    link.source?.takeIf { it.isNotBlank() }?.let { append('\n').append("출처: ").append(it) }
+    append('\n').append(link.url)
+}
+
+/** 미리보기 그림을 받아 두는 작은 캐시(같은 그림을 여러 번 받지 않습니다). */
+private val thumbClient: OkHttpClient by lazy {
+    OkHttpClient.Builder()
+        .connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS)
+        .build()
+}
+
+private val thumbCache = object : android.util.LruCache<String, Bitmap>(16 * 1024) {}
+
+/** 동영상 미리보기가 가능한 주소(유튜브)면 그 썸네일 주소를 돌려줍니다. */
+private fun youtubeThumb(url: String): String? {
+    val id = when {
+        url.contains("youtu.be/") -> url.substringAfter("youtu.be/").substringBefore('?').substringBefore('/')
+        url.contains("/watch") -> Regex("[?&]v=([A-Za-z0-9_-]{6,})").find(url)?.groupValues?.getOrNull(1)
+        url.contains("/shorts/") -> url.substringAfter("/shorts/").substringBefore('?').substringBefore('/')
+        url.contains("/embed/") -> url.substringAfter("/embed/").substringBefore('?').substringBefore('/')
+        else -> null
+    }
+    if (id.isNullOrBlank()) return null
+    return "https://img.youtube.com/vi/" + id + "/mqdefault.jpg"
+}
+
+/** 목록 카드 오른쪽에 보여 줄 미리보기 주소. 없으면 null. */
+private fun previewImageOf(item: DownloadLink): String? {
+    if (!item.url.startsWith("http")) return null
+    return when (item.kind) {
+        LinkKind.IMAGE -> item.url
+        LinkKind.VIDEO -> youtubeThumb(item.url)
+        else -> null
+    }
+}
+
+/** 내려받은 그림을 화면 크기에 맞게 줄여 디코드합니다(메모리 낭비 방지). */
+private suspend fun loadThumbnail(url: String): Bitmap? = withContext(Dispatchers.IO) {
+    thumbCache.get(url)?.let { return@withContext it }
+    runCatching {
+        val request = Request.Builder().url(url).header("User-Agent", OkHttpStaticSource.USER_AGENT).build()
+        thumbClient.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) return@use null
+            val bytes = response.body?.bytes() ?: return@use null
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+            var sample = 1
+            while (bounds.outWidth / sample > 480 || bounds.outHeight / sample > 270) sample *= 2
+            val options = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)?.also { thumbCache.put(url, it) }
+        }
+    }.getOrNull()
+}
+
+/**
+ * v1.0.8: 목록 카드 **오른쪽 절반**의 사진·동영상 미리보기.
+ *
+ * 사진은 그 주소의 그림을, 유튜브 동영상은 유튜브 썸네일을 보여 줍니다. 그림을 받지 못하면
+ * (인터넷이 꺼졌거나 주소가 그림이 아니면) 억지 그림을 그리지 않고 동영상 재생 표시나 '사진'만 둡니다.
+ */
+@Composable
+private fun ThumbPreview(url: String, video: Boolean, modifier: Modifier) {
+    val bitmap by produceState<Bitmap?>(initialValue = thumbCache.get(url), url) {
+        value = thumbCache.get(url)
+            ?: if (url.isBlank() || !ExternalNetwork.isAllowed()) null else loadThumbnail(url)
+    }
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(JiniColors.SurfaceHigh),
+        contentAlignment = Alignment.Center,
+    ) {
+        val picture = bitmap
+        if (picture != null) {
+            Image(
+                bitmap = picture.asImageBitmap(),
+                contentDescription = "미리보기",
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else if (video) {
+            Icon(
+                Icons.Filled.PlayArrow,
+                contentDescription = "동영상",
+                tint = JiniColors.Video,
+                modifier = Modifier.size(30.dp),
+            )
+        } else {
+            Text(
+                text = "사진",
+                style = MaterialTheme.typography.labelSmall,
+                color = JiniColors.Muted,
             )
         }
     }
@@ -992,56 +1469,78 @@ private fun LinkRow(item: DownloadLink, onCopy: (String) -> Unit, onOpen: (Strin
         isDownload -> JiniColors.Amber
         else -> JiniColors.Muted
     }
-    Column(
+    val preview = previewImageOf(item)
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(JiniColors.SurfaceHigh)
-            .clickable { onOpen(item.url) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            InfoChip(text = tag, color = tagColor)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = item.label,
-                style = MaterialTheme.typography.labelLarge,
-                color = JiniColors.OnDark,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = item.url,
-            style = MaterialTheme.typography.bodySmall,
-            color = JiniColors.Muted,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        Row {
-            TextButton(
-                onClick = { onCopy(item.url) },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-            ) {
-                Text("복사", color = JiniColors.Mint)
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .clickable { onOpen(item.url) },
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                InfoChip(text = tag, color = tagColor)
+                Spacer(Modifier.width(8.dp))
+                SelectionContainer {
+                    Text(
+                        text = item.label,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = JiniColors.OnDark,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
-            TextButton(
-                onClick = { onOpen(item.url) },
-                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
-            ) {
+            Spacer(Modifier.height(4.dp))
+            SelectionContainer {
                 Text(
-                    text = when {
-                        isVideo -> "영상 보기"
-                        isNews -> "기사 보기"
-                        isImage -> "사진 보기"
-                        isDownload -> "파일 열기"
-                        else -> "링크 열기"
-                    },
-                    color = JiniColors.Mint,
+                    text = item.url,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JiniColors.Muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
+            Row {
+                TextButton(
+                    onClick = { onCopy(item.url) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("복사", color = JiniColors.Mint)
+                }
+                TextButton(
+                    onClick = { onOpen(item.url) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text(
+                        text = when {
+                            isVideo -> "영상 보기"
+                            isNews -> "기사 보기"
+                            isImage -> "사진 보기"
+                            isDownload -> "파일 열기"
+                            else -> "링크 열기"
+                        },
+                        color = JiniColors.Mint,
+                    )
+                }
+            }
+        }
+        if (preview != null) {
+            // 카드 오른쪽 절반 영역에 미리보기(사진·동영상 썸네일)를 둡니다.
+            Spacer(Modifier.width(8.dp))
+            ThumbPreview(
+                url = preview,
+                video = isVideo,
+                modifier = Modifier
+                    .weight(0.75f)
+                    .aspectRatio(16f / 9f),
+            )
         }
     }
 }

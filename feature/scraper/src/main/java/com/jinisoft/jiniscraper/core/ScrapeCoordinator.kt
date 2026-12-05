@@ -165,6 +165,8 @@ class ScrapeCoordinator(
                 serp = serp,
                 naverSerp = naverSerp,
                 pageLinks = pageLinks,
+                // v1.0.8: 결과 목록 맨 첫 카드에 '무엇을 스크랩했는지' 요약을 보여 줍니다.
+                summary = pageSummary(page),
             )
             // 1단계(검색 링크 내부까지 들어가지 않기)에서는 검색 결과 링크를 대기열에 넣지 않고
             // 루트 그룹의 '기타' 결과로 바로 담습니다. 예전에는 이 링크들을 대기열에만 넣고 '기타'에서
@@ -343,6 +345,7 @@ class ScrapeCoordinator(
                         pageLinks = pageLinks,
                         parentUrl = item.parentUrl,
                         depth = item.depth,
+                        summary = pageSummary(page),
                     )
                     totalFiles += extracted.countedLinks.size
                     contentCount += contentIncrement(page)
@@ -561,7 +564,10 @@ class ScrapeCoordinator(
     private fun isNaverNoise(url: String): Boolean {
         if (NoiseFilter.isNoise(url)) return true
         val host = UrlTools.host(url)
-        return host.endsWith(".naver.com") && !NewsDetector.isNewsHost(host)
+        if (!host.endsWith(".naver.com")) return false
+        // v1.0.8: 통합검색의 블로그·카페·지식iN·포스트 글은 결과이므로 남깁니다.
+        if (SearchWaitSpec.isNaverContentHost(host)) return false
+        return !NewsDetector.isNewsHost(host)
     }
 
     /**
@@ -670,6 +676,7 @@ class ScrapeCoordinator(
         pageLinks: List<RawLink>? = null,
         parentUrl: String = "",
         depth: Int = 1,
+        summary: String = "",
     ): SearchLink {
         val linksForGroup = pageLinks ?: page.linksOrParse()
         val limit = minOf(options.maxDownloadsPerLink, remainingBudget.coerceAtLeast(0))
@@ -724,7 +731,19 @@ class ScrapeCoordinator(
             note = if (found.isEmpty()) "이 페이지에서는 링크를 찾지 못했습니다" else null,
             parentUrl = parentUrl,
             depth = depth,
+            // v1.0.8: 페이지 설명(없으면 본문 앞부분)을 요약으로 담아 결과 카드에 보여 줍니다.
+            snippet = summary.trim().takeIf { it.isNotEmpty() },
         )
+    }
+
+    /**
+     * v1.0.8: 페이지 한 장의 요약 글 — 메타 설명이 있고, 없으면 본문 앞부분.
+     * 줄바꿈·연속 공백을 한 칸으로 줄여 카드에서 읽기 좋게 만듭니다.
+     */
+    private fun pageSummary(page: PageContent): String {
+        val source = page.description.ifBlank { page.content }
+        if (source.isBlank()) return ""
+        return source.replace(Regex("\\s+"), " ").trim().take(SUMMARY_MAX_CHARS)
     }
 
     /**
@@ -973,6 +992,9 @@ class ScrapeCoordinator(
     companion object {
         /** 구글 검색 첫 페이지 결과를 중간에 잘라 버리지 않기 위한 최소 상한. */
         const val SERP_MIN_LINKS = 40
+
+        /** 결과 카드에 담는 요약 글 최대 길이 (v1.0.8). */
+        const val SUMMARY_MAX_CHARS = 400
 
         /** 예전 이름 호환 — URL 상한은 [ScrapeLimits.MAX_URL_COUNT] 를 씁니다. */
         const val MAX_NODES = ScrapeLimits.MAX_URL_COUNT

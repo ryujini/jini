@@ -77,7 +77,12 @@ object VpnAutoSwitch {
                     // v1.0.3: 방금 끊긴 서버를 또 고르면 같은 서버만 계속 잡힙니다.
                     // 지금 서버와 한동안 뺄 서버(blocked)를 빼고 **다음 빠른 서버**를 고릅니다.
                     val fresh = usable.filter { it.ip != input.current?.ip && it.ip !in input.blocked }
-                    VpnGate.fastest(fresh)
+                    // v1.0.8: 같은 통신 방식(TCP 443 등)만 반복하면 그 경로가 막혔을 때 계속 실패합니다.
+                    // 지금 서버와 다른 방식(UDP·다른 포트) 후보를 먼저 보고, 없을 때만 점수 순으로.
+                    val currentTransport = input.current?.let { VpnGate.transportOf(it) }.orEmpty()
+                    val otherWay = fresh.filter { VpnGate.transportOf(it) != currentTransport }
+                    VpnGate.fastConnectOrder(otherWay).firstOrNull()?.let { return it }
+                    VpnGate.fastConnectOrder(fresh).firstOrNull()
                         ?: VpnGate.fastest(usable.filter { it.ip !in input.blocked })
                         ?: VpnGate.fastest(usable)
                 }

@@ -31,9 +31,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,10 +56,28 @@ import com.jinisoft.jiniscraper.web.Downloads
  * 결과의 링크를 앱 안에서 바로 보여 주는 화면(내장 WebView).
  *
  * 닫기·새로고침·외부 열기·URL 복사를 제공하고, 파일 링크를 누르면 다운로드 관리자로 넘깁니다.
+ *
+ * ## v1.0.8 — 보기를 닫았다가 다른 링크를 열면 이전 화면이 남던 문제
+ *
+ * 원인: 화면이 목록과 **같은 자리에서 갈아 끼워지기** 때문에, Compose 가 WebView 를 재사용하면
+ * 앞서 열었던 페이지·히스토리가 그대로 남아 새 주소가 보이지 않았습니다.
+ *
+ * 고침:
+ * 1. 주소마다 [key] 로 화면 전체를 새로 그립니다 — 다른 링크는 **다른 WebView** 로 열립니다.
+ * 2. WebView 를 만들 때 **바로 새 주소를 불러오고**, 그 전에 하던 로딩·히스토리를 지웁니다.
+ * 3. 화면을 닫으면(DisposableEffect) WebView 를 `destroy()` 해 다음 번에 상태가 섞이지 않습니다.
  */
-@SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun LinkViewerScreen(url: String, onClose: () -> Unit) {
+    // 1) 주소가 바뀌면(다른 링크를 열면) 아래 내용을 통째로 새로 만듭니다.
+    key(url) {
+        LinkViewerBody(url = url, onClose = onClose)
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun LinkViewerBody(url: String, onClose: () -> Unit) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
 
@@ -65,7 +85,6 @@ fun LinkViewerScreen(url: String, onClose: () -> Unit) {
     var title by remember { mutableStateOf(url) }
     var progress by remember { mutableStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
-    var loadedUrl by remember { mutableStateOf<String?>(null) }
     val networkAllowed by ExternalNetwork.allowed.collectAsState()
 
     val goBack: () -> Unit = {
@@ -79,16 +98,29 @@ fun LinkViewerScreen(url: String, onClose: () -> Unit) {
 
     BackHandler { goBack() }
 
-    LaunchedEffect(url, webView, networkAllowed) {
+    // 인터넷 허용을 끄면 즉시 멈춥니다(허용을 다시 켜면 새로 불러옵니다).
+    LaunchedEffect(networkAllowed, webView) {
         val view = webView ?: return@LaunchedEffect
         if (!networkAllowed) {
             view.stopLoading()
-            loadedUrl = null
-            return@LaunchedEffect
-        }
-        if (loadedUrl != url) {
-            loadedUrl = url
+        } else if (view.url.isNullOrBlank()) {
             view.loadUrl(url)
+        }
+    }
+
+    // 3) 화면을 떠나면 WebView 를 확실히 정리합니다(다음 링크와 상태가 섞이지 않게).
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.let { view ->
+                runCatching {
+                    view.stopLoading()
+                    view.loadUrl("about:blank")
+                    view.clearHistory()
+                    view.removeAllViews()
+                    view.destroy()
+                }
+            }
+            webView = null
         }
     }
 
@@ -161,54 +193,61 @@ fun LinkViewerScreen(url: String, onClose: () -> Unit) {
                 )
             }
         } else {
-        AndroidView(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-            factory = { ctx ->
-                WebView(ctx).apply {
-                    settings.apply {
-                        javaScriptEnabled = true
-                        domStorageEnabled = true
-                        useWideViewPort = true
-                        loadWithOverviewMode = true
-                        builtInZoomControls = true
-                        displayZoomControls = false
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
-                            mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+            AndroidView(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        // 2) 새 WebView 는 늘 빈 상태에서 시작해, 이 링크 주소만 불러옵니다.
+                        stopLoading()
+                        clearHistory()
+                        settings.apply {
+                            javaScriptEnabled = true
+                            domStorageEnabled = true
+                            useWideViewPort = true
+                            loadWithOverviewMode = true
+                            builtInZoomControls = true
+                            displayZoomControls = false
+                            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                                mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                            }
+                            userAgentString = OkHttpStaticSource.USER_AGENT
                         }
-                        userAgentString = OkHttpStaticSource.USER_AGENT
-                    }
-                    CookieManager.getInstance().setAcceptCookie(true)
-                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                    webViewClient = object : WebViewClient() {
-                        override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                            progress = 10
-                        }
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
+                                progress = 10
+                                // 주소창 제목은 지금 열려는 링크로 바로 바꿔, 이전 페이지 제목이 남지 않게 합니다.
+                                title = pageUrl.orEmpty().ifBlank { url }
+                                canGoBack = false
+                            }
 
-                        override fun onPageFinished(view: WebView?, url: String?) {
-                            progress = 100
-                            title = view?.title.orEmpty().ifBlank { url.orEmpty() }
-                            canGoBack = view?.canGoBack() == true
+                            override fun onPageFinished(view: WebView?, pageUrl: String?) {
+                                progress = 100
+                                title = view?.title.orEmpty().ifBlank { pageUrl.orEmpty() }.ifBlank { url }
+                                canGoBack = view?.canGoBack() == true
+                            }
                         }
-                    }
-                    setDownloadListener { downloadUrl, _, contentDisposition, mimeType, _ ->
-                        if (!ExternalNetwork.isAllowed()) {
-                            Toast.makeText(ctx, ExternalNetwork.BLOCKED_MESSAGE, Toast.LENGTH_SHORT).show()
-                            return@setDownloadListener
+                        setDownloadListener { downloadUrl, _, contentDisposition, mimeType, _ ->
+                            if (!ExternalNetwork.isAllowed()) {
+                                Toast.makeText(ctx, ExternalNetwork.BLOCKED_MESSAGE, Toast.LENGTH_SHORT).show()
+                                return@setDownloadListener
+                            }
+                            val ok = Downloads.enqueue(ctx, downloadUrl, mimeType, contentDisposition)
+                            val name = Downloads.fileName(downloadUrl, contentDisposition)
+                            Toast.makeText(
+                                ctx,
+                                if (ok) "다운로드를 시작했습니다: $name" else "다운로드를 시작하지 못했습니다",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
-                        val ok = Downloads.enqueue(ctx, downloadUrl, mimeType, contentDisposition)
-                        val name = Downloads.fileName(downloadUrl, contentDisposition)
-                        Toast.makeText(
-                            ctx,
-                            if (ok) "다운로드를 시작했습니다: $name" else "다운로드를 시작하지 못했습니다",
-                            Toast.LENGTH_SHORT,
-                        ).show()
+                        webView = this
+                        if (ExternalNetwork.isAllowed()) loadUrl(url)
                     }
-                    webView = this
-                }
-            },
-        )
+                },
+            )
         }
 
         Surface(color = JiniColors.Surface) {
