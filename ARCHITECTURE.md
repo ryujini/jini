@@ -19,7 +19,7 @@
                     ┌──────────────────────────────────────────────────────────┐
                     │ :feature:memo  :feature:browser  :feature:photo           │
                     │ :feature:scraper :feature:meeting :feature:subtitle       │
-                    │ :feature:janggi :feature:basket                           │
+                    │ :feature:janggi :feature:basket :feature:jolraman        │
                     └──────────────────────────────────────────────────────────┘
 ```
 

@@ -14,6 +14,7 @@
 | 일영한자막 | `:feature:subtitle` | [ryujini/ja-ko-live-subtitle](https://github.com/ryujini/ja-ko-live-subtitle) | 1.5.0 |
 | 지니장기 | `:feature:janggi` | [ryujini/jini-janggi](https://github.com/ryujini/jini-janggi) | 1.0.15 |
 | 지니바구니 | `:feature:basket` | [ryujini/jini-basket](https://github.com/ryujini/jini-basket) | 1.2.0 |
+| 지니졸라맨 | `:feature:jolraman` | (통합 앱에서 새로 만든 기능) | 1.0.13 |
 
 ## 앱 정보
 
