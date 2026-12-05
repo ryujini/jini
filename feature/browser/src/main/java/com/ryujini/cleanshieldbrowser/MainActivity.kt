@@ -6751,7 +6751,7 @@ class MainActivity : Activity() {
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(ink)
             background = Skin.rounded(
-                if (Skin.dark(this@MainActivity)) 0xFF232C34.toInt() else 0xFFE6EBEF.toInt(), 12, this
+                if (Skin.dark(this@MainActivity)) 0xFF232C34.toInt() else 0xFFE6EBEF.toInt(), 12, this@MainActivity
             )
             setPadding(dp(10), dp(9), dp(10), dp(9))
             isClickable = true
@@ -6772,7 +6772,7 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setTypeface(Typeface.DEFAULT, Typeface.BOLD)
             setTextColor(Color.WHITE)
-            background = Skin.rounded(Skin.ACCENT, 12, this)
+            background = Skin.rounded(Skin.ACCENT, 12, this@MainActivity)
             setPadding(dp(10), dp(9), dp(10), dp(9))
             isClickable = true
             setOnClickListener {
