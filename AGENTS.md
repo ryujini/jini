@@ -20,7 +20,7 @@
 - 로컬에서 `:app:assembleRelease` 전체 빌드를 돌리지 않습니다(로컬 환경이 느리고 제한적입니다).
   대신 **소스를 수정 → `gradle.properties` 버전 올림 → `main` 푸시 + 버전 태그(`vX.Y.Z`) 푸시 →
   GitHub Actions(`.github/workflows/build.yml`)가 릴리스 APK 빌드**까지 맡습니다.
-- 로컬에서는 고친 모듈의 **빠른 컴파일 확인**(예: `:feature:xxx:compileDebugKotlin`)까지만 합니다.
+- 코드를 수정한 뒤 **`git push` 하기 전에 반드시** `./gradlew compileDebugKotlin` (또는 고친 모듈의 `:feature:xxx:compileDebugKotlin` / `assembleDebug`)을 먼저 실행해 **컴파일 에러가 없는지 검증한 후 푸시**합니다.
 - 서명은 저장소가 아니라 **Actions 시크릿**으로 넣습니다. 공통 서명 키는 `jini-apps-release.p12`
   (별칭 `jini-release`)를 사용하고, **키 파일·패스워드·API 키는 절대 저장소에 올리지 않습니다.**
   시크릿 이름: `SIGNING_KEYSTORE_B64`(키스토어 base64), `SIGNING_ALIAS`, `SIGNING_STORE_PASS`,
