@@ -128,6 +128,14 @@ fun MainScreen(
      * 화면을 띄우는 쪽(MainActivity)에서 만들어 넘깁니다.
      */
     listState: LazyListState? = null,
+    /** v1.0.10: 즐겨찾기에서 연 로컬 저장본이면 그 저장 시각(상단에 표시). */
+    savedFavoriteAt: Long? = null,
+    /** v1.0.10: 지금 결과가 이미 즐겨찾기에 저장되어 있는지. */
+    favoriteSaved: Boolean = false,
+    /** v1.0.10: 즐겨찾기 추가/해제. null 이면 단추를 그리지 않습니다. */
+    onToggleFavorite: (() -> Unit)? = null,
+    /** v1.0.10: 저장본을 보는 중일 때 닫기(원래 화면으로). */
+    onCloseFavorite: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
@@ -540,6 +548,10 @@ fun MainScreen(
                         result = result,
                         live = state.isActive,
                         selectedKind = resultKind,
+                        favoriteSaved = favoriteSaved,
+                        savedFavoriteAt = savedFavoriteAt,
+                        onToggleFavorite = onToggleFavorite,
+                        onCloseFavorite = onCloseFavorite,
                         onSelectKind = { resultKind = it },
                         onCopyAll = { copy(ResultFormatter.toPlainText(result), "전체 링크를 복사했습니다") },
                         onShare = {
@@ -816,6 +828,10 @@ private fun ResultSummary(
     result: ScrapeResult,
     live: Boolean,
     selectedKind: ResultKind,
+    favoriteSaved: Boolean,
+    savedFavoriteAt: Long?,
+    onToggleFavorite: (() -> Unit)?,
+    onCloseFavorite: (() -> Unit)?,
     onSelectKind: (ResultKind) -> Unit,
     onCopyAll: () -> Unit,
     onShare: () -> Unit,
@@ -837,6 +853,10 @@ private fun ResultSummary(
             InfoChip("기타 ${result.otherCount}", color = JiniColors.Muted)
             if (result.adSkipped > 0) {
                 InfoChip("광고 ${result.adSkipped} 제외", color = JiniColors.Muted)
+            }
+            // v1.0.10: 즐겨찾기에서 연 로컬 저장본이면 언제 저장한 것인지 위에 적습니다.
+            if (savedFavoriteAt != null) {
+                InfoChip("즐겨찾기 저장본 · " + favoriteSavedAtText(savedFavoriteAt), color = JiniColors.Amber)
             }
         }
         // 단계별 수집 통계 — 방문·수집·중복·실패를 한 줄로 보여 줍니다.
@@ -860,6 +880,14 @@ private fun ResultSummary(
             selected = selectedKind,
             counts = { kind -> ResultFilter.count(result, kind) },
             onSelect = onSelectKind,
+        )
+        Spacer(Modifier.height(12.dp))
+        // v1.0.10: 이 결과 목록을 기기에 저장하거나 저장본을 해제합니다.
+        FavoriteActionRow(
+            saved = favoriteSaved,
+            savedAt = savedFavoriteAt,
+            onToggle = onToggleFavorite,
+            onClose = if (savedFavoriteAt != null) onCloseFavorite else null,
         )
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

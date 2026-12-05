@@ -68,4 +68,6 @@ dependencies {
 
     // 1fichier 지원 언어 추출(DetailExtractor) 규칙을 기기 없이 고정하는 단위 테스트.
     testImplementation("junit:junit:4.13.2")
+    // 즐겨찾기 저장(JSON 직렬화·원자적 파일 저장)을 기기 없이 검증하기 위한 실제 org.json 구현.
+    testImplementation("org.json:json:20240303")
 }

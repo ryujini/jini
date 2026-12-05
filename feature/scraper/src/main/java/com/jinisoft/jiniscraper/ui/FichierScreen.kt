@@ -103,6 +103,14 @@ fun FichierScreen(
     onOpenLink: (String) -> Unit,
     onRetryItem: (String) -> Unit,
     onRetryManual: () -> Unit,
+    /** v1.0.10: 즐겨찾기에서 연 로컬 저장본이면 그 저장 시각(상단에 표시). */
+    savedFavoriteAt: Long? = null,
+    /** v1.0.10: 지금 결과가 이미 즐겨찾기에 저장되어 있는지. */
+    favoriteSaved: Boolean = false,
+    /** v1.0.10: 즐겨찾기 추가/해제. null 이면 단추를 그리지 않습니다. */
+    onToggleFavorite: (() -> Unit)? = null,
+    /** v1.0.10: 저장본을 보는 중일 때 닫기(원래 화면으로). */
+    onCloseFavorite: (() -> Unit)? = null,
 ) {
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -186,6 +194,10 @@ fun FichierScreen(
                         onShare = { share() },
                         onClear = onClear,
                         onRetryManual = onRetryManual,
+                        savedFavoriteAt = savedFavoriteAt,
+                        favoriteSaved = favoriteSaved,
+                        onToggleFavorite = onToggleFavorite,
+                        onCloseFavorite = onCloseFavorite,
                     )
                 }
             }
@@ -594,6 +606,10 @@ private fun ProgressCard(
     onShare: () -> Unit,
     onClear: () -> Unit,
     onRetryManual: () -> Unit,
+    savedFavoriteAt: Long?,
+    favoriteSaved: Boolean,
+    onToggleFavorite: (() -> Unit)?,
+    onCloseFavorite: (() -> Unit)?,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = JiniColors.SurfaceHigh),
@@ -653,6 +669,21 @@ private fun ProgressCard(
                 ) {
                     Text("사람 확인한 항목 다시 추출 (${state.manualCount})")
                 }
+            }
+
+            // v1.0.10: 즐겨찾기 저장본을 열었으면 저장한 시각을 적고, 저장/해제 단추를 둡니다.
+            if (savedFavoriteAt != null) {
+                Spacer(Modifier.height(8.dp))
+                CountChip("즐겨찾기 저장본 · " + favoriteSavedAtText(savedFavoriteAt), JiniColors.Amber)
+            }
+            if (onToggleFavorite != null && state.items.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                FavoriteActionRow(
+                    saved = favoriteSaved,
+                    savedAt = savedFavoriteAt,
+                    onToggle = onToggleFavorite,
+                    onClose = if (savedFavoriteAt != null) onCloseFavorite else null,
+                )
             }
 
             if (state.items.isNotEmpty()) {

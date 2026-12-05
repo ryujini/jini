@@ -2,15 +2,18 @@ package com.jinisoft.jiniscraper.ui
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -23,6 +26,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.jinisoft.jiniscraper.core.TargetKind
 import com.jinisoft.jiniscraper.ui.theme.JiniColors
 
@@ -66,6 +70,9 @@ fun ScraperSourceHeader(
     enabled: Boolean,
     onSelect: (ScraperSource) -> Unit,
     onOpenSettings: () -> Unit,
+    /** v1.0.10: 저장해 둔 즐겨찾기 수(0이면 표시하지 않음). */
+    favoriteCount: Int = 0,
+    onOpenFavorites: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -86,6 +93,30 @@ fun ScraperSourceHeader(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
+            }
+            // v1.0.10: 즐겨찾기 목록을 어느 화면에서든 한 번에 엽니다.
+            Box {
+                IconButton(onClick = onOpenFavorites) {
+                    Icon(Icons.Filled.Star, contentDescription = "즐겨찾기 목록", tint = JiniColors.Amber)
+                }
+                if (favoriteCount > 0) {
+                    Surface(
+                        color = JiniColors.Mint,
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 3.dp, end = 3.dp),
+                    ) {
+                        Text(
+                            text = favoriteCount.coerceAtMost(99).toString(),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontSize = 9.sp,
+                            color = JiniColors.OnMint,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
+                        )
+                    }
+                }
             }
             IconButton(onClick = onOpenSettings) {
                 Icon(Icons.Filled.Settings, contentDescription = "설정", tint = JiniColors.Muted)
