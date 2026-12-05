@@ -18,6 +18,28 @@ class InventoryShopTest {
     }
 
     @Test
+    fun `stackable slots always get unique uids for list keys`() {
+        val inventory = Inventory()
+        inventory.add(Items.RED_POTION, 3)
+        inventory.add(Items.GREEN_POTION, 2)
+        inventory.add(Items.BONE, 1)
+        inventory.add(Items.DAGGER, 1)
+        val uids = inventory.slots.map { it.uid }
+        assertEquals(uids.size, uids.distinct().size)
+        assertTrue(uids.all { it > 0 })
+    }
+
+    @Test
+    fun `filled stack keeps its original uid when more are added`() {
+        val inventory = Inventory()
+        inventory.add(Items.RED_POTION, 1)
+        val uid = inventory.slots.first().uid
+        inventory.add(Items.RED_POTION, 4)
+        assertEquals(uid, inventory.slots.first().uid)
+        assertEquals(5, inventory.countOf(Items.RED_POTION))
+    }
+
+    @Test
     fun `equipment takes one slot each`() {
         val inventory = Inventory(3)
         assertTrue(inventory.add(Items.DAGGER, 1, uid = 11))

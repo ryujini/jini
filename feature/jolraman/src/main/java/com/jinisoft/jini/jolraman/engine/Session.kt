@@ -419,6 +419,7 @@ class OfflineWorldEngine(
         for (monster in state.monsters) {
             monster.hitFlashMs = (monster.hitFlashMs - dt).coerceAtLeast(0)
             if (!monster.alive) {
+                monster.dyingMs = (monster.dyingMs - dt).coerceAtLeast(0)
                 monster.respawnMs -= dt
                 if (monster.respawnMs <= 0) {
                     monster.hp = monster.def.maxHp

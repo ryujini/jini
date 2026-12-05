@@ -258,11 +258,9 @@ class Inventory(val capacity: Int = 30) {
                 existing.count += remaining
                 return true
             }
-            while (remaining > 0) {
-                if (isFull()) return false
-                slots.add(ItemStack(itemId, remaining, 0, uid))
-                remaining = 0
-            }
+            if (isFull()) return false
+            // 겹치는 아이템도 한 칸마다 고유 uid 를 가져야 화면 목록 키가 겹치지 않습니다.
+            slots.add(ItemStack(itemId, remaining, 0, if (uid != 0L) uid else nextUid()))
             return true
         }
         while (remaining > 0) {
