@@ -26,13 +26,7 @@ jobs:
           java-version: '17'
 
       - name: Gradle 캐시
-        uses: actions/cache@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('**/*.gradle.kts', 'gradle.properties') }}
-          restore-keys: gradle-${{ runner.os }}-
+        uses: gradle/actions/setup-gradle@v4
 
       - name: 단위 테스트
         run: chmod +x gradlew && ./gradlew --no-daemon --stacktrace testDebugUnitTest
