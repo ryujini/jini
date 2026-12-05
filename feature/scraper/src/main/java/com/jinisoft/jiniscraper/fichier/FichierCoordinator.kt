@@ -94,6 +94,9 @@ class FichierCoordinator(
                 break
             }
 
+            // v1.0.9: 실제로 열린 검색 결과 페이지 주소를 기억해, 결과 목록 첫 카드에 보여 줍니다.
+            progress = progress.copy(listUrl = listPage.finalUrl.ifBlank { pageUrl ?: searchUrl })
+
             PageHeuristics.blockReason(listPage)?.let { reason ->
                 if (items.isEmpty()) {
                     return RunResult(

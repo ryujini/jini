@@ -6,21 +6,19 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * v1.0.8 VPN 연결 타이머 규칙을 기기 없이 고정합니다.
+ * v1.0.9 VPN 연결 타이머 규칙을 기기 없이 고정합니다.
  *
  * - 서버당 전체 2분(120초)
- * - `ASSIGN_IP` 뒤 15초 안에 연결이 안 되면 즉시 다음 후보로
- * - 인증(AUTH) 단계에서 닫힌 서버는 재시도 없이 즉시 실패
+ * - `ASSIGN_IP` 뒤에도 15초 같은 조기 타임아웃 없이 남은 2분을 계속 기다린다
+ * - 인증(AUTH) 단계에서 IP 없이 닫힌 서버는 재시도 없이 즉시 실패
  */
 class VpnAttemptPolicyTest {
 
     private val attempt = VpnAttemptPolicy.ATTEMPT_MS
-    private val ipConfirm = VpnAttemptPolicy.IP_CONFIRM_MS
 
     @Test
-    fun `전체 시간은 120초, IP 할당 확인은 15초`() {
+    fun `전체 시간은 120초`() {
         assertEquals(120_000L, attempt)
-        assertEquals(15_000L, ipConfirm)
     }
 
     @Test
@@ -51,26 +49,41 @@ class VpnAttemptPolicyTest {
     }
 
     @Test
-    fun `IP 할당 뒤 15초가 지나면 2분을 기다리지 않고 끊는다`() {
-        val before = VpnAttemptPolicy.decide(
-            now = 9_000L + ipConfirm - 1,
+    fun `IP 할당 뒤 15초가 지나도 끊지 않고 계속 기다린다`() {
+        // v1.0.8 이라면 여기서 IP_TIMEOUT 으로 끊겼을 시각(IP + 15초)에도 계속 기다려야 합니다.
+        val afterOldTimeout = VpnAttemptPolicy.decide(
+            now = 9_000L + 15_000L,
             startedAt = 0L,
             authSeenAt = 2_000L,
             ipAssignedAt = 9_000L,
             connected = false,
             dropped = false
         )
-        assertEquals(VpnAttemptPolicy.Decision.WAIT, before)
+        assertEquals(VpnAttemptPolicy.Decision.WAIT, afterOldTimeout)
 
-        val after = VpnAttemptPolicy.decide(
-            now = 9_000L + ipConfirm,
+        val stillWaiting = VpnAttemptPolicy.decide(
+            now = attempt - 1,
             startedAt = 0L,
             authSeenAt = 2_000L,
             ipAssignedAt = 9_000L,
             connected = false,
             dropped = false
         )
-        assertEquals(VpnAttemptPolicy.Decision.IP_TIMEOUT, after)
+        assertEquals(VpnAttemptPolicy.Decision.WAIT, stillWaiting)
+    }
+
+    @Test
+    fun `IP 할당 뒤에도 2분이 지나면 시간 초과`() {
+        val after = VpnAttemptPolicy.decide(
+            now = attempt,
+            startedAt = 0L,
+            authSeenAt = 2_000L,
+            ipAssignedAt = 9_000L,
+            connected = false,
+            dropped = false
+        )
+        assertEquals(VpnAttemptPolicy.Decision.TIMEOUT, after)
+        assertTrue(VpnAttemptPolicy.isFailure(after))
     }
 
     @Test

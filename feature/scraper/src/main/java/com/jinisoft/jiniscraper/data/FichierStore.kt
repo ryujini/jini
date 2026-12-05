@@ -25,6 +25,7 @@ class FichierStore(context: Context) {
                 .put("phase", state.phase.name)
                 .put("message", state.message ?: JSONObject.NULL)
                 .put("searchUrl", state.searchUrl)
+                .put("searchedUrl", state.searchedUrl)
                 .put("startedAt", state.startedAt)
                 .put("finishedAt", state.finishedAt)
             state.request?.let { request ->
@@ -112,6 +113,7 @@ class FichierStore(context: Context) {
             phase = phase,
             request = request,
             searchUrl = json.optString("searchUrl"),
+            searchedUrl = json.optString("searchedUrl"),
             items = items,
             message = json.text("message"),
             startedAt = json.optLong("startedAt"),

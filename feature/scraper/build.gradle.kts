@@ -65,4 +65,7 @@ dependencies {
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.18.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")
+
+    // 1fichier 지원 언어 추출(DetailExtractor) 규칙을 기기 없이 고정하는 단위 테스트.
+    testImplementation("junit:junit:4.13.2")
 }

@@ -50,10 +50,12 @@ object FichierCenter {
         job?.cancel()
         val id = ++runId
         val started = System.currentTimeMillis()
+        val startUrl = FichierSearchUrl.build(request.address, request.keyword)
         _state.value = FichierState(
             phase = FichierPhase.RUNNING,
             request = request,
-            searchUrl = FichierSearchUrl.build(request.address, request.keyword),
+            searchUrl = startUrl,
+            searchedUrl = startUrl,
             startedAt = started,
             progress = FichierProgress(stage = "시작하는 중"),
         )
@@ -64,7 +66,12 @@ object FichierCenter {
             try {
                 val result = coordinator.run(request) { items, progress ->
                     if (id == runId) {
-                        _state.value = _state.value.copy(items = items, progress = progress)
+                        _state.value = _state.value.copy(
+                            items = items,
+                            progress = progress,
+                            // v1.0.9: 실제로 열린 검색 결과 페이지 주소를 결과 카드에 남깁니다.
+                            searchedUrl = progress.listUrl.ifBlank { _state.value.searchedUrl },
+                        )
                     }
                 }
                 if (id != runId) return@launch

@@ -5,15 +5,16 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * 무료 VPN 의 **빠른 연결 시도** (v1.0.5 → v1.0.8).
+ * 무료 VPN 의 **빠른 연결 시도** (v1.0.5 → v1.0.9).
  *
  * 사용자 요구: [시작] 을 누르면 서버 하나에 길게 매달리지 말고, 서버마다 정해진 시간만 붙어
  * 보고 안 되면 곧바로 다음 서버로 넘어가기를 반복해 빨리 연결되게 해 달라.
  *
- * ## v1.0.8 에서 바뀐 것 (사용자 요청 + Gemini 가이드 사진)
- * 1. **서버당 전체 시간 2분(120초)**([ATTEMPT_MS]) — 예전 60초.
- * 2. **`ASSIGN_IP` 뒤 15초 확인**([IP_CONFIRM_MS]) — IP 를 받고도 15초 안에 `CONNECTED` 가
- *    안 오면 죽었거나 먹통인 서버로 보고, 2분을 다 기다리지 않고 **즉시** 끊고 다음 후보로.
+ * ## v1.0.9 에서 바뀐 것 (사용자 피드백: "Assign_ip 나오면 오래기다려보자")
+ * 1. **서버당 전체 시간 2분(120초)**([ATTEMPT_MS]) — v1.0.8 과 같습니다.
+ * 2. **`ASSIGN_IP` 뒤 조기 끊기를 없앴습니다.** IP 를 받았다면 거의 연결된 것으로 보고,
+ *    남은 2분 타이머가 끝날 때까지 `CONNECTED` 가 될 때까지 **계속 기다립니다**.
+ *    (v1.0.8 은 IP 를 받고 15초 안에 붙지 못하면 곧바로 다음 서버로 넘어갔습니다.)
  * 3. **인증 실패는 즉시 스킵** — `AUTH`(엔진 `CONNECTING`) 단계까지 갔다가 `ASSIGN_IP` 없이
  *    `DISCONNECTED` 로 닫히면 재시도하지 않고 **곧바로 실패 처리 + 차단 후보 기록** 후 다음 서버로.
  * 4. **UDP·다른 포트 후보를 앞쪽에서 함께 시험** — [VpnGate.fastConnectOrder] 로 후보를 정렬해
@@ -30,9 +31,6 @@ object VpnFastConnect {
 
     /** 서버 한 대에 붙어 보는 전체 시간 (v1.0.8: 사용자 요구로 2분). */
     const val ATTEMPT_MS = VpnAttemptPolicy.ATTEMPT_MS
-
-    /** `ASSIGN_IP` 뒤 실제 연결을 기다리는 짧은 확인 시간 (15초). */
-    const val IP_CONFIRM_MS = VpnAttemptPolicy.IP_CONFIRM_MS
 
     /** 연결 상태를 다시 보는 간격. 붙는 즉시·끊기는 즉시 알아채기 위한 것입니다. */
     private const val POLL_MS = 1_000L
@@ -74,7 +72,7 @@ object VpnFastConnect {
     private var startedAt = 0L
 
     /**
-     * v1.0.8: 이번 서버에서 처음 본 단계들.
+     * 이번 서버에서 처음 본 단계들.
      * `authSeenAt` 은 엔진이 인증(`CONNECTING`)에 들어간 시각, `ipAssignedAt` 은 기기의 `tun` 이
      * 열린(`ASSIGN_IP`) 시각입니다(0 이면 아직 못 봄).
      */
@@ -122,7 +120,7 @@ object VpnFastConnect {
         ordered.forEach { attempted.add(it.ip) }
         VpnLog.add(
             "START",
-            "빠른 연결 시작 · 후보 " + ordered.size + "곳 · 서버당 최대 2분(IP 할당 뒤 15초 확인) · " +
+            "빠른 연결 시작 · 후보 " + ordered.size + "곳 · 서버당 최대 2분(IP 할당 뒤에도 계속 기다림) · " +
                 "UDP/다른 포트 후보를 번갈아 시도"
         )
         attemptNext()
@@ -192,8 +190,8 @@ object VpnFastConnect {
      * 시도 중인 서버의 상태를 봅니다.
      *
      * 붙으면 성공으로 끝내고, 끊기면 기다리지 않고 다음 서버로 넘어갑니다.
-     * v1.0.8 부터는 인증 단계에서 닫힌 서버(재시도 없음)와 IP 할당 뒤 15초 안에 붙지 못한
-     * 서버를 구분해 로그에 남기고, 둘 다 차단 후보로 기록합니다.
+     * v1.0.9 부터는 `ASSIGN_IP` 뒤에 조기 포기하지 않고 남은 2분 타이머가 끝날 때까지 기다립니다.
+     * 인증 단계에서 닫힌 서버(재시도 없음)는 차단 후보로 기록하고 곧바로 다음 서버로 넘어갑니다.
      */
     private fun pollAttempt() {
         if (!running) return
@@ -206,10 +204,11 @@ object VpnFastConnect {
         if ((phase == VpnPhase.CONNECTING || phase == VpnPhase.RECONNECTING) && authSeenAt == 0L) {
             authSeenAt = now
         }
-        // 기기의 tun 이 열린 순간을 ASSIGN_IP 로 봅니다. 여기서부터 15초만 기다립니다.
+        // 기기의 tun 이 열린 순간을 ASSIGN_IP 로 봅니다. 이때부터는 거의 연결된 것으로 보고
+        // 남은 전체 타이머(2분)가 끝날 때까지 연결 완료를 계속 기다립니다.
         if (ipAssignedAt == 0L && VpnTunnel.hostVpnUp(context) == true) {
             ipAssignedAt = now
-            VpnLog.add("ASSIGN_IP", "IP 할당 확인 · 15초 안에 실제 연결이 되는지 봅니다 · " + server.ip)
+            VpnLog.add("ASSIGN_IP", "IP 할당 확인 · 최대 2분까지 연결 완료를 기다립니다 · " + server.ip)
         }
 
         val connected = phase == VpnPhase.CONNECTED
@@ -253,19 +252,14 @@ object VpnFastConnect {
                 closeThenNext()
             }
 
-            VpnAttemptPolicy.Decision.IP_TIMEOUT -> {
+            VpnAttemptPolicy.Decision.TIMEOUT -> {
                 main.removeCallbacks(poll)
                 VpnLog.add(
                     "FAIL",
-                    "IP 할당 뒤 15초 안에 연결되지 않았습니다(죽은·먹통 서버로 판단) · " + server.ip
+                    "2분 안에 연결되지 않았습니다" +
+                        (if (ipAssignedAt > 0L) "(IP 할당 뒤에도 계속 기다렸습니다)" else "") +
+                        " · " + server.ip
                 )
-                VpnBlacklist.remember(context, server.ip)
-                closeThenNext()
-            }
-
-            VpnAttemptPolicy.Decision.TIMEOUT -> {
-                main.removeCallbacks(poll)
-                VpnLog.add("FAIL", "2분 안에 연결되지 않았습니다 · " + server.ip)
                 VpnBlacklist.remember(context, server.ip)
                 closeThenNext()
             }

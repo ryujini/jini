@@ -78,6 +78,8 @@ import com.jinisoft.jiniscraper.ui.theme.JiniColors
  *
  * v1.0.7: 조회 조건 안의 다중 필터 칩과 사전 필터링을 걷어 내고(원래대로), 결과 목록 위의 필터를
  * 칩 추가 방식(OR·대소문자 무시)으로 바꾸었습니다.
+ * v1.0.9: 결과 목록의 **첫 카드**로 검색한 페이지(사이트·검색어·실제 조회 주소·찾은 글/주소 수)를
+ * 보여 주고, 카드마다 글 전체의 지원 언어(`item.languages`)도 함께 보여 줍니다.
  */
 @Composable
 fun FichierScreen(
@@ -220,6 +222,17 @@ fun FichierScreen(
                             modifier = Modifier.padding(14.dp),
                         )
                     }
+                }
+            }
+
+            // v1.0.9: 검색한 결과 페이지를 목록의 첫 카드로 보여 줍니다(일반 스크랩의 ScrapedPageCard 와 같은 역할).
+            if (state.phase != FichierPhase.IDLE && state.resultPageUrl.isNotBlank()) {
+                item(key = "search-page") {
+                    SearchPageCard(
+                        state = state,
+                        onOpen = onOpenLink,
+                        onCopy = { text -> copy(text) },
+                    )
                 }
             }
 
@@ -491,6 +504,89 @@ private fun FilterCard(
     }
 }
 
+/** 결과 수를 보여 주는 작은 칩. */
+@Composable
+private fun CountChip(text: String, color: androidx.compose.ui.graphics.Color) {
+    Surface(color = JiniColors.SurfaceHigh, shape = RoundedCornerShape(50)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            color = color,
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+        )
+    }
+}
+
+/**
+ * v1.0.9: **검색한 페이지** 카드 — 1fichier 결과 목록의 맨 첫 자리.
+ *
+ * 무엇을 검색했는지(사이트·검색어), 실제로 열어 본 검색 결과 페이지 주소, 지금까지 찾은
+ * 글/주소 수를 한눈에 보여 주고, 페이지 열기·주소 복사를 할 수 있습니다.
+ */
+@Composable
+private fun SearchPageCard(
+    state: FichierState,
+    onOpen: (String) -> Unit,
+    onCopy: (String) -> Unit,
+) {
+    val url = state.resultPageUrl
+    val keyword = state.request?.keyword?.trim().orEmpty()
+    val site = state.searchSite.ifBlank { "검색 사이트" }
+    val title = if (keyword.isBlank()) "$site 전체 목록" else "$site · \"$keyword\""
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = JiniColors.Surface),
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(12.dp)) {
+            Text(
+                text = "검색한 페이지",
+                style = MaterialTheme.typography.labelMedium,
+                color = JiniColors.Muted,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = JiniColors.OnDark,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = url,
+                style = MaterialTheme.typography.labelSmall,
+                color = JiniColors.Muted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CountChip("글 ${state.items.size}개", JiniColors.Mint)
+                CountChip("주소 ${state.linkCount}개", JiniColors.OnDark)
+                if (state.manualCount > 0) {
+                    CountChip("확인 필요 ${state.manualCount}곳", JiniColors.Amber)
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(
+                    onClick = { onCopy(url) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("주소 복사", color = JiniColors.Mint)
+                }
+                TextButton(
+                    onClick = { onOpen(url) },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp),
+                ) {
+                    Text("페이지 열기", color = JiniColors.Mint)
+                }
+            }
+        }
+    }
+}
+
 @Composable
 private fun ProgressCard(
     state: FichierState,
@@ -705,7 +801,49 @@ private fun ItemCard(
                 ItemStatus.DONE -> Unit
             }
 
+            // v1.0.9: 묶음에 적힌 언어(group.languages)와 별개로, 글 전체 지원 언어도 카드에 보여 줍니다.
+            ItemLanguages(item = item, groups = groups)
+
             groups.forEach { group -> GroupBlock(group, onOpenLink = onOpenLink, onCopy = onCopy) }
+        }
+    }
+}
+
+/** 글 전체의 지원 언어 중, 묶음에서 이미 보여 준 줄을 뺀 나머지. */
+@Composable
+private fun ItemLanguages(item: FichierItem, groups: List<FichierGroup>) {
+    val shown = groups
+        .flatMap { it.languages.split('\n') }
+        .map { it.trim().lowercase() }
+        .filter { it.isNotEmpty() }
+        .toSet()
+    val lines = item.languages
+        .split('\n')
+        .map { it.trim() }
+        .filter { it.isNotEmpty() && it.lowercase() !in shown }
+    if (lines.isEmpty()) return
+    Spacer(Modifier.height(8.dp))
+    Surface(
+        color = JiniColors.SurfaceHigh,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(10.dp)) {
+            Text(
+                text = "지원 언어 (글 전체)",
+                style = MaterialTheme.typography.labelMedium,
+                color = JiniColors.Muted,
+            )
+            lines.forEach { line ->
+                Text(
+                    text = line,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = JiniColors.OnDark,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(vertical = 1.dp),
+                )
+            }
         }
     }
 }

@@ -63,7 +63,8 @@ enum class ItemStatus {
  *
  * - [label] 링크 앞에 적힌 버전 설명(예: `Game + Update 1.01 (7.00+)`).
  * - [group] 그 링크가 속한 코드·지역 묶음 제목(예: `CUSA57767 – USA`, `PPSA16817 – USA`).
- * - [languages] 그 묶음에서 사이트가 알려 준 지원 언어(`Voice: …`, `Screen Languages: …`).
+ * - [languages] 그 묶음에서 사이트가 알려 준 지원 언어(`Voice: …`, `Screen Languages: …`,
+ *   `Languages: …`, `Subtitles: …`).
  * - [via] 이 주소를 찾은 페이지의 호스트(예: downloadgameps3.net).
  */
 data class FichierLink(
@@ -90,7 +91,10 @@ data class FichierItem(
     val note: String? = null,
     /** 사람 확인이 필요할 때 열어 줄 주소. */
     val manualUrl: String? = null,
-    /** 묶음에 속하지 않는 글 전체의 지원 언어(본문 표의 LANGUAGE 등). */
+    /**
+     * 글 전체의 지원 언어(본문·표의 `Languages`·`Subtitles`·`Voice`·`Screen Languages` 등).
+     * v1.0.9: 묶음 안에 적힌 언어까지 글 전체 기준으로 모두 모아 담습니다.
+     */
     val languages: String = "",
     val checkedAt: Long = 0L,
 ) {
@@ -125,6 +129,8 @@ data class FichierProgress(
     val linksFound: Int = 0,
     /** 지금까지 넘겨본 목록 페이지 번호(1부터). */
     val page: Int = 0,
+    /** 실제로 받은 목록(검색 결과) 페이지 주소. 비어 있으면 요청 주소를 씁니다. */
+    val listUrl: String = "",
 ) {
     /** 알림 본문 한 줄. */
     fun text(): String {
@@ -145,12 +151,24 @@ data class FichierState(
     val phase: FichierPhase = FichierPhase.IDLE,
     val request: FichierRequest? = null,
     val searchUrl: String = "",
+    /** 실제로 열어 본 검색 결과 페이지 주소(리디렉션 등으로 달라졌을 때의 최종 주소). */
+    val searchedUrl: String = "",
     val items: List<FichierItem> = emptyList(),
     val progress: FichierProgress = FichierProgress(),
     val message: String? = null,
     val startedAt: Long = 0L,
     val finishedAt: Long = 0L,
 ) {
+    /** 결과 목록 맨 위 카드에 보여 줄 검색 페이지 주소(실제 주소가 없으면 요청 주소). */
+    val resultPageUrl: String get() = searchedUrl.ifBlank { searchUrl }
+
+    /** 검색 대상 사이트(호스트). */
+    val searchSite: String
+        get() = FichierSearchUrl.hostOf(resultPageUrl)
+            ?.removePrefix("https://")
+            ?.removePrefix("http://")
+            .orEmpty()
+
     val isActive: Boolean get() = phase == FichierPhase.RUNNING
 
     val linkCount: Int get() = items.sumOf { it.links.size }
