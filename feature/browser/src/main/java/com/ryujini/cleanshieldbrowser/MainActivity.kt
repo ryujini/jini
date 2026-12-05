@@ -6709,7 +6709,9 @@ class MainActivity : Activity() {
                 val now = VpnTunnel.phase(this@MainActivity)
                 val busy = now == VpnPhase.CONNECTING || now == VpnPhase.RECONNECTING ||
                     VpnTunnel.isTearingDown() || VpnFastConnect.isRunning()
-                if (now == VpnPhase.CONNECTED || busy || VpnTunnel.isOn(this@MainActivity)) {
+                // v1.0.6: 상태가 실패·끊김으로 보여도 기기에 VPN 터널이 실제로 살아 있으면 종료로 동작합니다.
+                val tunnelUp = VpnTunnel.hostVpnUp(this@MainActivity) == true
+                if (now == VpnPhase.CONNECTED || busy || tunnelUp || VpnTunnel.isOn(this@MainActivity)) {
                     VpnFastConnect.cancel()
                     VpnTunnel.disconnect(this@MainActivity)
                     stopVpnWatch()
@@ -6837,7 +6839,9 @@ class MainActivity : Activity() {
         val action = vpnSheetAction ?: return
         val busy = phase == VpnPhase.CONNECTING || phase == VpnPhase.RECONNECTING ||
             VpnTunnel.isTearingDown() || VpnFastConnect.isRunning()
-        if (phase == VpnPhase.CONNECTED || busy || VpnTunnel.isOn(this)) {
+        // v1.0.6: 실패·끊김으로 보여도 기기에 터널이 살아 있으면 [■ 종료] 로 보여 줍니다.
+        val tunnelUp = VpnTunnel.hostVpnUp(this) == true
+        if (phase == VpnPhase.CONNECTED || busy || tunnelUp || VpnTunnel.isOn(this)) {
             action.text = "■ 종료"
             action.setTextColor(Skin.DANGER)
             action.background = Skin.rounded(

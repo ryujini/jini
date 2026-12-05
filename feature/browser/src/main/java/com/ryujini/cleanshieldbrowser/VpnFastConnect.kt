@@ -27,7 +27,7 @@ object VpnFastConnect {
      * 서버 하나에 붙어 보는 시간. 무료 OpenVPN 서버는 핸드셰이크에 시간이 걸려 1.8초로는
      * 붙기 전에 다음 서버로 넘어가 버렸습니다. v1.0.5 부터 3.5초로 늘립니다.
      */
-    const val ATTEMPT_MS = 3_500L
+    const val ATTEMPT_MS = 7_500L
 
     sealed class State {
         /** [index]/[total] 번째 서버를 [server] 로 시도하는 중. */

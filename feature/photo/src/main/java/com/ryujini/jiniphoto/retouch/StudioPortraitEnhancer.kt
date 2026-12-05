@@ -41,6 +41,24 @@ class StudioPortraitEnhancer(private val context: Context) : Closeable {
         val engine = analyzerFor(quality)
         val analysis = engine.analyze(work, progress)
 
+        // v1.0.6 — 인물 보정 단추 한 번으로 잡티·수염 자국·얼굴선·체형을 먼저 자동으로 다듬습니다.
+        // MediaPipe 가 이미 찾은 얼굴·포즈·사람 마스크를 그대로 써서 APK 를 키우지 않으며,
+        // '피부만 깔끔' 처럼 윤곽을 건드리지 않는 설정이면 슬림은 건너뜁니다.
+        if (analysis.faces.isNotEmpty() || analysis.personMask != null) {
+            progress("잡티·수염 자국·얼굴선을 자동으로 다듬는 중…")
+            AutoPortrait.apply(
+                pixels = pixels,
+                w = width,
+                h = height,
+                faces = analysis.faces,
+                pose = analysis.pose,
+                mask = analysis.personMask,
+                slimStrength = if (settings.warpsNothing) 0f else AutoPortrait.DEFAULT_SLIM,
+                blemishStrength = ((settings.fineMix + settings.broadMix) / 2f).coerceIn(0.2f, 0.8f),
+                shaveStrength = AutoPortrait.DEFAULT_SHAVE
+            )
+        }
+
         progress("5차 스무스스텝으로 윤곽을 다듬는 중…")
         val output = StudioPipeline().run(
             StudioPipeline.Input(

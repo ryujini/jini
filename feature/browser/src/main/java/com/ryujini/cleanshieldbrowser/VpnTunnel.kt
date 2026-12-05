@@ -115,6 +115,12 @@ object VpnTunnel {
     /** 위 대기 중 다시 확인하는 간격. */
     private const val DISCONNECT_POLL_MS = 150L
 
+    /**
+     * v1.0.6: `bindService(false)` 는 비동기라, 붙기 전에 `stop()` 을 보내면 헛돕니다.
+     * 바인드가 끝날 때까지 이만큼 기다린 뒤에 `stop()` 을 보냅니다.
+     */
+    private const val BIND_WAIT_MS = 500L
+
     private var connection: OpenVPNConnection? = null
 
     /**
@@ -323,7 +329,10 @@ object VpnTunnel {
         var conn = known
         var down = hostVpnUp(app) != true
         try {
-            // 1) 붙어 있던 연결이 없으면(앱을 다시 켠 경우 등) 기기에 VPN 이 남아 있을 때만 새로 붙습니다.
+            // 1) 붙어 있던 연결이 없으면(앱을 다시 켠 경우 등) 기기에 VPN 이 남아 있거나
+            //    :openvpn 서비스가 살아 있을 때만 새로 붙습니다.
+            //    v1.0.6: bindService(false) 는 비동기라, 곧바로 stop() 을 보내면 아직 바인드되지 않아
+            //    아무 일도 일어나지 않습니다. 바인드를 기다렸다가 보냅니다.
             if (conn == null && (!down || serviceAlive(app))) {
                 conn = try {
                     OpenVPNConnection(app) { }
@@ -331,13 +340,17 @@ object VpnTunnel {
                     null
                 }
                 runCatching { conn?.bindService(false) }
+                if (conn != null) Thread.sleep(BIND_WAIT_MS)
             }
-            // 2) stop() 을 보내고, 기기의 VPN 인터페이스가 내려갈 때까지 기다립니다.
+            // 2) stop() 을 보내고, 기기의 VPN 인터페이스가 내려지고 :openvpn 서비스도 사라질 때까지
+            //    기다립니다. (v1.0.6: 인터페이스가 아직 없어도 서비스가 살아 있으면 계속 stop())
             val deadline = System.currentTimeMillis() + DISCONNECT_WAIT_MS
-            while (!down && System.currentTimeMillis() < deadline && gen == generation) {
-                runCatching { conn?.stop() }
+            while (System.currentTimeMillis() < deadline && gen == generation) {
+                val alive = serviceAlive(app)
+                if (!down || alive) runCatching { conn?.stop() }
                 Thread.sleep(DISCONNECT_POLL_MS)
                 down = hostVpnUp(app) != true
+                if (down && !serviceAlive(app)) break
             }
             // 3) 사용자가 다시 켰으면 여기서 멈춥니다(새 터널을 닫지 않습니다).
             if (gen != generation) return
@@ -345,11 +358,16 @@ object VpnTunnel {
             runCatching { conn?.stopServiceIfNeed() }
             runCatching { conn?.clear() }
             runCatching { app.stopService(Intent(app, OpenVPNService::class.java)) }
-            if (!down && gen == generation) {
-                // stopService 까지 갔는데도 남아 있으면 마지막으로 한 번 더 확인합니다.
-                Thread.sleep(DISCONNECT_POLL_MS * 2)
-                down = hostVpnUp(app) != true
+            // 5) v1.0.6: stopService 뒤에도 VPN 이 올라와 있거나 :openvpn 프로세스가 살아 있으면
+            //    (연결 시도 중에 종료를 눌러 0.5초 뒤 터널이 늦게 열리는 경우) 프로세스까지 내립니다.
+            if (gen == generation && (hostVpnUp(app) == true || serviceAlive(app))) {
+                Thread.sleep(DISCONNECT_POLL_MS)
+                if (hostVpnUp(app) == true || serviceAlive(app)) {
+                    killOpenVpnProcess(app)
+                    Thread.sleep(DISCONNECT_POLL_MS * 2)
+                }
             }
+            if (gen == generation) down = hostVpnUp(app) != true
         } catch (t: Throwable) {
             // 무언가 터져도 기기 상태를 다시 읽어 거짓 표시를 하지 않습니다.
             down = hostVpnUp(app) != true
@@ -472,6 +490,24 @@ object VpnTunnel {
             }
         } catch (t: Throwable) {
             null
+        }
+    }
+
+    /**
+     * v1.0.6: `:openvpn` 프로세스가 남아 `tunFd` 를 붙들고 있으면 프로세스를 내립니다.
+     * 서비스를 stopService 해도 프로세스가 잠시 살아 늦게 터널을 여는 경우를 막습니다.
+     */
+    private fun killOpenVpnProcess(app: Context) {
+        try {
+            val manager = app.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
+            @Suppress("DEPRECATION")
+            val processes = manager.runningAppProcesses ?: return
+            val prefix = app.packageName + ":openvpn"
+            processes
+                .filter { info -> info.processName == prefix || info.processName.startsWith(prefix) }
+                .forEach { info -> runCatching { android.os.Process.killProcess(info.pid) } }
+        } catch (t: Throwable) {
+            // 프로세스를 못 내려도 아래에서 VPN 상태를 다시 읽어 거짓 표시를 하지 않습니다.
         }
     }
 
