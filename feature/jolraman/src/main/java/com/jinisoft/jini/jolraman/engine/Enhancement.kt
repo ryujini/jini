@@ -1,0 +1,135 @@
+package com.jinisoft.jini.jolraman.engine
+
+enum class EnhanceTarget(val korean: String) { WEAPON("무기"), ARMOR("방어구") }
+
+/**
+ * 무기·방어구 강화(데이·젤).
+ *
+ * 리니지1 감성 그대로:
+ *  - +6 까지는 안전 인챈트(실패 없음)
+ *  - +7 부터는 확률. 실패하면 아이템이 증발합니다.
+ */
+object Enhancement {
+
+    const val SAFE_LIMIT = 6
+    const val MAX_LEVEL = 9
+
+    /** 지금 강화 수치에서 한 번 더 올릴 때의 성공 확률. */
+    fun successChance(level: Int): Double = when {
+        level < SAFE_LIMIT -> 1.0
+        level == 6 -> 0.55
+        level == 7 -> 0.40
+        level == 8 -> 0.25
+        else -> 0.0
+    }
+
+    fun isSafe(level: Int): Boolean = level < SAFE_LIMIT
+
+    fun canEnhance(stack: ItemStack): Boolean {
+        val def = stack.def
+        return def.equippable && stack.enhance < MAX_LEVEL &&
+                (def.category == ItemCategory.WEAPON || def.category == ItemCategory.ARMOR)
+    }
+
+    /** 어떤 주문서가 이 장비에 맞는지. */
+    fun scrollFor(stack: ItemStack): String? = when (stack.def.category) {
+        ItemCategory.WEAPON -> Items.DAI_SCROLL
+        ItemCategory.ARMOR -> Items.ZEL_SCROLL
+        else -> null
+    }
+
+    fun targetOf(stack: ItemStack): EnhanceTarget? = when (stack.def.category) {
+        ItemCategory.WEAPON -> EnhanceTarget.WEAPON
+        ItemCategory.ARMOR -> EnhanceTarget.ARMOR
+        else -> null
+    }
+
+    data class Result(
+        val attempted: Boolean,
+        val success: Boolean,
+        val destroyed: Boolean,
+        val level: Int,
+        val message: String
+    )
+
+    /**
+     * 강화 한 번. 주문서는 [scroll] 로 넣습니다(인벤토리에서 빼는 일은 부르는 쪽이 합니다).
+     * 실패해도 +6 아래에서는 아무 일도 없습니다.
+     */
+    fun attempt(stack: ItemStack, scrollItemId: String, rng: Rng): Result {
+        if (!canEnhance(stack)) {
+            return Result(false, false, false, stack.enhance, "이 장비는 더 강화할 수 없습니다.")
+        }
+        if (scrollFor(stack) != scrollItemId) {
+            return Result(false, false, false, stack.enhance, "맞지 않는 주문서입니다.")
+        }
+        val level = stack.enhance
+        val chance = successChance(level)
+        if (chance >= 1.0) {
+            stack.enhance = level + 1
+            return Result(true, true, false, stack.enhance, "강화 성공! +${stack.enhance}")
+        }
+        val roll = rng.nextDouble()
+        return if (roll < chance) {
+            stack.enhance = level + 1
+            Result(true, true, false, stack.enhance, "강화 성공! +${stack.enhance}")
+        } else {
+            Result(true, false, true, 0, "강화 실패… ${stack.def.name} 이(가) 증발했습니다.")
+        }
+    }
+
+    /** 화면에 보여 줄 설명. */
+    fun describe(stack: ItemStack): String {
+        val level = stack.enhance
+        return when {
+            level >= MAX_LEVEL -> "최대 강화입니다."
+            isSafe(level) -> "+${level + 1} 안전 인챈트 (실패 없음)"
+            else -> "+${level + 1} 시도 · 성공 ${(successChance(level) * 100).toInt()}% · 실패하면 증발"
+        }
+    }
+}
+
+/** 잡화상·장비상의 사고팔기. 순수 로직이라 단위 테스트로 그대로 확인합니다. */
+object Shop {
+
+    data class BuyResult(val ok: Boolean, val spent: Long, val message: String)
+    data class SellResult(val ok: Boolean, val earned: Long, val message: String)
+
+    fun canBuy(player: PlayerState, def: ItemDef): String? = when {
+        def.buyPrice <= 0 -> "팔지 않는 물건입니다."
+        player.level < def.minLevel -> "레벨 ${def.minLevel} 부터 살 수 있습니다."
+        !def.usableBy(player.job) -> "${player.job.korean} 는 쓸 수 없는 물건입니다."
+        player.adena < def.buyPrice -> "아데나가 모자랍니다."
+        else -> null
+    }
+
+    fun buy(player: PlayerState, inventory: Inventory, itemId: String, count: Int): BuyResult {
+        if (count <= 0) return BuyResult(false, 0, "수량이 잘못되었습니다.")
+        val def = ItemCatalog.def(itemId)
+        canBuy(player, def)?.let { return BuyResult(false, 0, it) }
+        val total = def.buyPrice.toLong() * count
+        if (player.adena < total) return BuyResult(false, 0, "아데나가 모자랍니다.")
+        if (!def.stackable && inventory.used() + count > inventory.capacity) {
+            return BuyResult(false, 0, "가방이 가득 찼습니다.")
+        }
+        if (!inventory.add(itemId, count)) return BuyResult(false, 0, "가방이 가득 찼습니다.")
+        player.adena -= total
+        return BuyResult(true, total, "${def.name} ${count}개를 샀습니다. (-${total} 아데나)")
+    }
+
+    /** 파는 값: 기본 판매가의 35%. 강화된 장비는 강화 1당 20%를 더 쳐 줍니다. */
+    fun sellPrice(stack: ItemStack): Long {
+        val base = stack.def.sellPrice.toLong()
+        val bonus = if (stack.def.equippable) (base * stack.enhance * 0.2).toLong() else 0L
+        return (base + bonus) * stack.count
+    }
+
+    fun sell(player: PlayerState, inventory: Inventory, stack: ItemStack): SellResult {
+        val index = inventory.slots.indexOfFirst { it === stack || (stack.uid != 0L && it.uid == stack.uid) }
+        if (index < 0) return SellResult(false, 0, "가방에 없는 물건입니다.")
+        val earned = sellPrice(stack)
+        inventory.slots.removeAt(index)
+        player.adena += earned
+        return SellResult(true, earned, "${stack.name} 을(를) 팔았습니다. (+$earned 아데나)")
+    }
+}

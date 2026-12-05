@@ -1,0 +1,820 @@
+package com.jinisoft.jini.jolraman.engine
+
+import kotlin.math.abs
+import kotlin.math.hypot
+
+enum class LogTone { NORMAL, GOOD, BAD, LOOT, LEVEL }
+
+class LogEntry(val text: String, val tone: LogTone, val atMs: Long)
+
+enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL }
+
+class Effect(
+    val kind: EffectKind,
+    var x: Double,
+    var y: Double,
+    val text: String,
+    var ageMs: Long = 0,
+    val lifeMs: Long = 900
+)
+
+/** 지금 게임 한 판의 모든 상태. UI 는 이 객체를 읽고, 엔진이 고칩니다. */
+class GameState(
+    var player: PlayerState = PlayerState(),
+    val inventory: Inventory = Inventory(),
+    val equipment: Equipment = Equipment(),
+    val warehouse: Inventory = Inventory(40),
+    var zoneId: String = Zones.VILLAGE,
+    var px: Double = 19.5,
+    var py: Double = 28.5
+) {
+    var zone: Zone = Zones.of(zoneId)
+
+    var facingX: Double = 0.0
+    var facingY: Double = 1.0
+    var moving: Boolean = false
+    var moveX: Double = 0.0
+    var moveY: Double = 0.0
+
+    var attackHeld: Boolean = false
+    var autoHunt: Boolean = false
+    var autoTargetUid: Long? = null
+
+    var elapsedMs: Long = 0
+    var attackCooldownMs: Long = 0
+    var actionCooldownMs: Long = 0
+    var hasteUntilMs: Long = 0
+    var zoneCooldownMs: Long = 0
+    var regenTimerMs: Long = 0
+
+    var dead: Boolean = false
+    var deathTimerMs: Long = 0
+    var hitFlashMs: Long = 0
+    var levelFlashMs: Long = 0
+    var autoPathTarget: Pair<Double, Double>? = null
+
+    val monsters: MutableList<MonsterState> = ArrayList()
+    val ground: MutableList<GroundItem> = ArrayList()
+    val effects: MutableList<Effect> = ArrayList()
+    val log: ArrayDeque<LogEntry> = ArrayDeque()
+
+    var nextUid: Long = 5000
+
+    val zoneNow: Zone get() = zone
+
+    fun log(text: String, tone: LogTone = LogTone.NORMAL) {
+        log.addLast(LogEntry(text, tone, elapsedMs))
+        while (log.size > 40) log.removeFirst()
+    }
+
+    fun effect(kind: EffectKind, x: Double, y: Double, text: String, lifeMs: Long = 900) {
+        if (effects.size > 70) effects.removeAt(0)
+        effects.add(Effect(kind, x, y, text, 0, lifeMs))
+    }
+
+    fun nextId(): Long = ++nextUid
+
+    /** 지금 강조 표시할 이름 색(성향). */
+    fun tendency(): Tendency = Tendency.of(player.tendency)
+
+    fun hasteActive(): Boolean = elapsedMs < hasteUntilMs
+
+    fun npcNear(maxDistance: Double = 2.2): Npc? =
+        zone.npcs.minByOrNull { hypot(it.x - px, it.y - py) }
+            ?.takeIf { hypot(it.x - px, it.y - py) <= maxDistance }
+
+    fun nearestMonster(maxDistance: Double = 99.0, includeGood: Boolean = true): MonsterState? =
+        monsters.asSequence()
+            .filter { it.alive }
+            .filter { includeGood || it.def.alignment != Alignment.GOOD }
+            .map { it to hypot(it.x - px, it.y - py) }
+            .filter { it.second <= maxDistance }
+            .minByOrNull { it.second }
+            ?.first
+
+    fun distanceTo(x: Double, y: Double): Double = hypot(x - px, y - py)
+
+    fun spawnZoneMonsters() {
+        monsters.clear()
+        ground.clear()
+        for ((index, spawn) in zone.spawns.withIndex()) {
+            monsters.add(MonsterState(nextId() + index, MonsterCatalog.byKind(spawn.kind), spawn.x, spawn.y))
+        }
+        if (zone.safe) log("${zone.name} — 안전지대입니다. 몬스터가 나타나지 않습니다.")
+    }
+}
+
+/** 2단계 온라인으로 갈 때 명령을 서버로 보내는 통로가 됩니다. */
+interface WorldTransport {
+    fun send(command: GameCommand)
+    fun drain(): List<GameCommand>
+}
+
+/** 1단계: 같은 기기 안에서 명령을 모았다가 그 자리에서 처리합니다. */
+class LocalWorldTransport : WorldTransport {
+    private val queue = ArrayList<GameCommand>()
+
+    override fun send(command: GameCommand) {
+        if (queue.size < 128) queue.add(command)
+    }
+
+    override fun drain(): List<GameCommand> {
+        if (queue.isEmpty()) return emptyList()
+        val copy = queue.toList()
+        queue.clear()
+        return copy
+    }
+}
+
+/** 게임 상태·명령을 추상화한 경계. 2단계에서는 이 자리에 OnlineEngine 이 들어옵니다. */
+interface GameSessionEngine {
+    val state: GameState
+    val transport: WorldTransport
+    val revision: Int
+    fun post(command: GameCommand)
+    fun tick(deltaMs: Long)
+}
+
+sealed interface GameCommand {
+    data class Move(val dx: Double, val dy: Double) : GameCommand
+    data object Stop : GameCommand
+    data object AttackHold : GameCommand
+    data object AttackRelease : GameCommand
+    data class Attack(val targetUid: Long?) : GameCommand
+    data class UseQuickSlot(val index: Int) : GameCommand
+    data class SetAutoHunt(val on: Boolean) : GameCommand
+    data class AllocateStat(val stat: StatKind) : GameCommand
+    data class Equip(val uid: Long) : GameCommand
+    data class Unequip(val category: ItemCategory) : GameCommand
+    data class Buy(val itemId: String, val count: Int) : GameCommand
+    data class Sell(val uid: Long) : GameCommand
+    data class EnhanceItem(val uid: Long) : GameCommand
+    data class CreateCharacter(val name: String, val job: Job) : GameCommand
+    data object Respawn : GameCommand
+    data class Deposit(val uid: Long) : GameCommand
+    data class Withdraw(val uid: Long) : GameCommand
+    data object SaveNow : GameCommand
+}
+
+/**
+ * 오프라인(1단계) 엔진.
+ *
+ * 명령은 [transport] 로 들어와 한 틱에 한 번 처리되고, 그 뒤 월드가 스스로 움직입니다.
+ * 서버가 없으므로 몬스터 AI·자동사냥도 모두 여기서 돌아갑니다.
+ */
+class OfflineWorldEngine(
+    override val state: GameState = GameState(),
+    private val rng: Rng = DefaultRng(),
+    override val transport: WorldTransport = LocalWorldTransport()
+) : GameSessionEngine {
+
+    override var revision: Int = 0
+        private set
+
+    var onSaved: (() -> Unit)? = null
+
+    init {
+        state.spawnZoneMonsters()
+        state.log("지니졸라맨에 오셨습니다. 조이스틱으로 움직이고 공격 버튼으로 싸우세요.", LogTone.GOOD)
+    }
+
+    override fun post(command: GameCommand) {
+        transport.send(command)
+    }
+
+    override fun tick(deltaMs: Long) {
+        val dt = deltaMs.coerceIn(0, 200)
+        state.elapsedMs += dt
+        state.attackCooldownMs = (state.attackCooldownMs - dt).coerceAtLeast(0)
+        state.actionCooldownMs = (state.actionCooldownMs - dt).coerceAtLeast(0)
+        state.zoneCooldownMs = (state.zoneCooldownMs - dt).coerceAtLeast(0)
+        state.hitFlashMs = (state.hitFlashMs - dt).coerceAtLeast(0)
+        state.levelFlashMs = (state.levelFlashMs - dt).coerceAtLeast(0)
+
+        for (command in transport.drain()) apply(command)
+
+        if (state.dead) {
+            state.deathTimerMs -= dt
+            if (state.deathTimerMs <= 0) revive()
+        } else {
+            movePlayer(dt)
+            if (state.attackHeld) playerAttackNearest()
+            autoHunt(dt)
+            regen(dt)
+            checkPortal()
+        }
+        moveMonsters(dt)
+        pickUpLoot()
+        ageEffects(dt)
+        revision++
+    }
+
+    // ------------------------------------------------------------------ 명령 처리
+
+    private fun apply(command: GameCommand) {
+        when (command) {
+            is GameCommand.Move -> {
+                state.moveX = command.dx
+                state.moveY = command.dy
+            }
+            GameCommand.Stop -> {
+                state.moveX = 0.0
+                state.moveY = 0.0
+                state.moving = false
+            }
+            GameCommand.AttackHold -> state.attackHeld = true
+            GameCommand.AttackRelease -> {
+                state.attackHeld = false
+                state.autoTargetUid = null
+            }
+            is GameCommand.Attack -> {
+                val target = command.targetUid?.let { uid -> state.monsters.firstOrNull { it.uid == uid && it.alive } }
+                    ?: state.nearestMonster()
+                if (target != null) attackMonster(target)
+            }
+            is GameCommand.UseQuickSlot -> useQuickSlot(command.index)
+            is GameCommand.SetAutoHunt -> {
+                state.autoHunt = command.on
+                state.log(
+                    if (command.on) "자동 사냥을 켰습니다." else "자동 사냥을 껐습니다.",
+                    if (command.on) LogTone.GOOD else LogTone.NORMAL
+                )
+            }
+            is GameCommand.AllocateStat -> {
+                if (state.player.addStat(command.stat)) {
+                    state.log("${command.stat.korean} 1 올림 (남은 포인트 ${state.player.statPoints})", LogTone.GOOD)
+                } else {
+                    state.log("남은 스탯 포인트가 없습니다.", LogTone.BAD)
+                }
+            }
+            is GameCommand.Equip -> equip(command.uid)
+            is GameCommand.Unequip -> unequip(command.category)
+            is GameCommand.Buy -> {
+                val result = Shop.buy(state.player, state.inventory, command.itemId, command.count)
+                state.log(result.message, if (result.ok) LogTone.GOOD else LogTone.BAD)
+            }
+            is GameCommand.Sell -> {
+                val stack = state.inventory.findByUid(command.uid)
+                    ?: state.inventory.slots.firstOrNull { it.uid == command.uid }
+                if (stack == null) {
+                    state.log("팔 물건을 찾지 못했습니다.", LogTone.BAD)
+                } else {
+                    val result = Shop.sell(state.player, state.inventory, stack)
+                    state.log(result.message, if (result.ok) LogTone.GOOD else LogTone.BAD)
+                }
+            }
+            is GameCommand.EnhanceItem -> enhance(command.uid)
+            is GameCommand.CreateCharacter -> {
+                state.player = PlayerState(
+                    name = command.name.ifBlank { "지니" },
+                    job = command.job
+                )
+                state.zoneId = Zones.VILLAGE
+                state.px = 19.5
+                state.py = 28.5
+                state.zone = Zones.of(state.zoneId)
+                state.spawnZoneMonsters()
+                state.log("${state.player.name} (${command.job.korean}) 캐릭터를 만들었습니다.", LogTone.LEVEL)
+            }
+            GameCommand.Respawn -> revive()
+            is GameCommand.Deposit -> deposit(command.uid)
+            is GameCommand.Withdraw -> withdraw(command.uid)
+            GameCommand.SaveNow -> onSaved?.invoke()
+        }
+    }
+
+    // ------------------------------------------------------------------ 이동
+
+    private fun speed(): Double = (3.1 * if (state.hasteActive()) 1.35 else 1.0)
+
+    private fun movePlayer(dt: Long) {
+        var dx = state.moveX
+        var dy = state.moveY
+        val len = hypot(dx, dy)
+        if (len < 0.05) {
+            state.moving = false
+            return
+        }
+        if (len > 1.0) {
+            dx /= len
+            dy /= len
+        }
+        state.facingX = dx
+        state.facingY = dy
+        state.moving = true
+        val distance = speed() * dt / 1000.0
+        tryMove(dx * distance, dy * distance)
+    }
+
+    private fun tryMove(dx: Double, dy: Double) {
+        val nx = state.px + dx
+        if (canStand(nx, state.py)) state.px = nx
+        val ny = state.py + dy
+        if (canStand(state.px, ny)) state.py = ny
+    }
+
+    private fun canStand(x: Double, y: Double): Boolean {
+        val r = 0.26
+        return state.zone.walkable(x - r, y - r) && state.zone.walkable(x + r, y - r) &&
+                state.zone.walkable(x - r, y + r) && state.zone.walkable(x + r, y + r)
+    }
+
+    private fun checkPortal() {
+        if (state.zoneCooldownMs > 0) return
+        val portal = state.zone.portals.firstOrNull { hypot(it.x - state.px, it.y - state.py) <= it.radius }
+            ?: return
+        val target = Zones.of(portal.targetZone)
+        state.zoneId = target.id
+        state.zone = target
+        state.px = portal.targetX
+        state.py = portal.targetY
+        state.zoneCooldownMs = 2500
+        state.autoPathTarget = null
+        state.spawnZoneMonsters()
+        state.log("${target.name}(으)로 이동했습니다.", LogTone.GOOD)
+    }
+
+    // ------------------------------------------------------------------ 전투
+
+    private fun playerAttackNearest() {
+        if (state.attackCooldownMs > 0) return
+        val range = state.player.job.attackRange + (state.equipment.weapon?.let { 0.2 } ?: 0.0)
+        val target = state.autoTargetUid?.let { uid -> state.monsters.firstOrNull { it.uid == uid && it.alive } }
+            ?: state.monsters.asSequence()
+                .filter { it.alive }
+                .filter { state.distanceTo(it.x, it.y) <= range + it.def.size * 0.3 }
+                .minByOrNull { state.distanceTo(it.x, it.y) }
+        if (target == null) {
+            state.autoTargetUid = null
+            return
+        }
+        if (state.distanceTo(target.x, target.y) > range + target.def.size * 0.3) return
+        attackMonster(target)
+    }
+
+    private fun attackMonster(target: MonsterState) {
+        if (state.attackCooldownMs > 0 || state.dead) return
+        val interval = (state.player.job.attackIntervalMs * if (state.hasteActive()) 0.85 else 1.0).toLong()
+        state.attackCooldownMs = interval
+        state.facingX = target.x - state.px
+        state.facingY = target.y - state.py
+        val outcome = Combat.playerAttack(state.player, state.equipment, target.def, rng)
+        if (!outcome.hit) {
+            state.effect(EffectKind.MISS, target.x, target.y - 0.4, "MISS", 700)
+            return
+        }
+        target.chasing = true
+        target.hitFlashMs = 220
+        target.hp -= outcome.damage
+        state.effect(
+            if (outcome.critical) EffectKind.CRIT else EffectKind.DAMAGE,
+            target.x,
+            target.y - 0.5,
+            if (outcome.critical) "${outcome.damage}!" else "${outcome.damage}"
+        )
+        if (state.player.job.ranged) {
+            state.effect(EffectKind.SKILL, (state.px + target.x) / 2, (state.py + target.y) / 2, "▶", 260)
+        }
+        if (target.hp <= 0) killMonster(target)
+    }
+
+    private fun killMonster(target: MonsterState) {
+        target.hp = 0
+        target.mode = MonsterMode.DEAD
+        target.dyingMs = 380
+        target.chasing = false
+        if (state.autoTargetUid == target.uid) state.autoTargetUid = null
+
+        val reward = Loot.roll(target.def, rng, state.nextUid)
+        state.player.adena += reward.adena
+        if (reward.adena > 0) {
+            state.effect(EffectKind.LOOT, target.x, target.y - 0.9, "+${reward.adena} 아데나", 1100)
+        }
+        for (drop in reward.drops) {
+            // 바로 줍지 않고 땅에 떨어뜨립니다(가까이 가면 자동으로 줍습니다).
+            state.nextUid += 1
+            state.ground.add(
+                GroundItem(state.nextUid, drop.itemId, drop.count, drop.enhance, target.x + 0.25, target.y + 0.15)
+            )
+        }
+        val levels = Progression.addExp(state.player, target.def.exp.toLong())
+        if (levels > 0) {
+            state.levelFlashMs = 1600
+            state.effect(EffectKind.LEVEL, state.px, state.py - 1.0, "LEVEL UP!", 1600)
+            state.log("레벨 업! Lv.${state.player.level} · 스탯 포인트 ${state.player.statPoints}", LogTone.LEVEL)
+        }
+        val before = state.tendency()
+        state.player.tendency = Combat.tendencyAfterKill(state.player.tendency, target.def)
+        if (state.tendency() != before) {
+            state.log("성향이 ${state.tendency().korean}(으)로 바뀌었습니다.", LogTone.BAD)
+        }
+        state.player.kills++
+        state.log("${target.def.name} 처치 · 경험치 +${target.def.exp}", LogTone.LOOT)
+        target.respawnMs = if (target.def.boss) 45_000 else 9_000
+    }
+
+    // ------------------------------------------------------------------ 몬스터
+
+    private fun moveMonsters(dt: Long) {
+        for (monster in state.monsters) {
+            monster.hitFlashMs = (monster.hitFlashMs - dt).coerceAtLeast(0)
+            if (!monster.alive) {
+                monster.respawnMs -= dt
+                if (monster.respawnMs <= 0) {
+                    monster.hp = monster.def.maxHp
+                    monster.x = monster.homeX
+                    monster.y = monster.homeY
+                    monster.mode = MonsterMode.IDLE
+                    monster.hp = monster.def.maxHp
+                    monster.chasing = false
+                }
+                continue
+            }
+            monster.attackCooldownMs = (monster.attackCooldownMs - dt).coerceAtLeast(0)
+            val distance = state.distanceTo(monster.x, monster.y)
+            val aggro = monster.def.aggroRadius > 0 && distance <= monster.def.aggroRadius
+            if (!state.dead && (aggro || monster.chasing) && monster.def.aggroRadius > 0) {
+                monster.mode = if (distance <= monster.def.attackRange) MonsterMode.ATTACK else MonsterMode.CHASE
+                if (distance > monster.def.attackRange) {
+                    moveMonsterToward(monster, state.px, state.py, dt)
+                } else if (monster.attackCooldownMs <= 0) {
+                    monsterAttack(monster)
+                }
+            } else {
+                monster.mode = MonsterMode.WANDER
+                monster.wanderTimerMs -= dt
+                if (monster.wanderTimerMs <= 0) {
+                    monster.wanderTimerMs = rng.nextInt(1200, 3200).toLong()
+                    monster.wanderAngle = rng.nextDouble() * Math.PI * 2
+                }
+                val dx = Math.cos(monster.wanderAngle) * monster.def.speed * 0.35 * dt / 1000.0
+                val dy = Math.sin(monster.wanderAngle) * monster.def.speed * 0.35 * dt / 1000.0
+                if (state.zone.walkable(monster.x + dx, monster.y + dy)) {
+                    monster.x += dx
+                    monster.y += dy
+                } else {
+                    monster.wanderAngle += Math.PI
+                }
+                // 집에서 너무 멀어지면 돌아갑니다.
+                if (hypot(monster.x - monster.homeX, monster.y - monster.homeY) > 7.0) {
+                    monster.x += (monster.homeX - monster.x) * 0.02
+                    monster.y += (monster.homeY - monster.y) * 0.02
+                }
+            }
+        }
+    }
+
+    private fun moveMonsterToward(monster: MonsterState, tx: Double, ty: Double, dt: Long) {
+        val dx = tx - monster.x
+        val dy = ty - monster.y
+        val len = hypot(dx, dy).coerceAtLeast(0.0001)
+        val step = monster.def.speed * dt / 1000.0
+        val nx = monster.x + dx / len * step
+        val ny = monster.y + dy / len * step
+        if (state.zone.walkable(nx, monster.y)) monster.x = nx
+        if (state.zone.walkable(monster.x, ny)) monster.y = ny
+    }
+
+    private fun monsterAttack(monster: MonsterState) {
+        monster.attackCooldownMs = monster.def.attackIntervalMs.toLong()
+        val outcome = Combat.monsterAttack(monster.def, state.player.level, state.player.dex, playerAc(), rng)
+        if (!outcome.hit) {
+            state.effect(EffectKind.MISS, state.px, state.py - 0.5, "MISS", 700)
+            return
+        }
+        state.player.damage(outcome.damage)
+        state.hitFlashMs = 180
+        state.effect(EffectKind.DAMAGE, state.px, state.py - 0.6, "-${outcome.damage}")
+        if (state.player.hp <= 0) die()
+    }
+
+    fun playerAc(): Int {
+        val dexBonus = state.player.dex / 5
+        val levelBonus = state.player.level / 3
+        return state.equipment.totalAc() + dexBonus + levelBonus
+    }
+
+    private fun die() {
+        if (state.dead) return
+        state.dead = true
+        state.deathTimerMs = 3200
+        state.attackHeld = false
+        state.autoHunt = false
+        state.player.deaths++
+        state.log("쓰러졌습니다… 잠시 뒤 마을에서 다시 시작합니다.", LogTone.BAD)
+    }
+
+    private fun revive() {
+        val penalty = Progression.expPenalty(state.player)
+        state.player.exp = (state.player.exp - penalty).coerceAtLeast(0)
+        state.player.hp = (state.player.maxHp() * 0.6).toInt().coerceAtLeast(1)
+        state.player.mp = (state.player.maxMp() * 0.5).toInt()
+        state.dead = false
+        state.zoneId = Zones.VILLAGE
+        state.zone = Zones.of(state.zoneId)
+        state.px = 19.5
+        state.py = 27.5
+        state.zoneCooldownMs = 2000
+        state.spawnZoneMonsters()
+        state.log("마을에서 다시 일어났습니다. (경험치 -$penalty)", LogTone.NORMAL)
+    }
+
+    // ------------------------------------------------------------------ 자동 사냥
+
+    private fun autoHunt(dt: Long) {
+        if (!state.autoHunt || state.dead) return
+        // HP 가 낮으면 먼저 물약
+        if (state.player.hpRatio() < 0.4f) {
+            if (usePotion(Items.RED_POTION)) {
+                state.actionCooldownMs = 900
+            }
+        }
+        val target = state.autoTargetUid?.let { uid -> state.monsters.firstOrNull { it.uid == uid && it.alive } }
+            ?: state.nearestMonster(maxDistance = 14.0, includeGood = false)
+        if (target == null) {
+            state.moving = false
+            // 사냥감이 없으면 마을로 돌아가거나 제자리에서 기다립니다.
+            if (state.zoneId != Zones.VILLAGE) {
+                val home = state.zone.portals.firstOrNull { it.targetZone == Zones.VILLAGE }
+                    ?: state.zone.portals.firstOrNull()
+                if (home != null) {
+                    stepToward(home.x, home.y, dt)
+                }
+            }
+            return
+        }
+        state.autoTargetUid = target.uid
+        val range = state.player.job.attackRange + target.def.size * 0.3
+        val distance = state.distanceTo(target.x, target.y)
+        if (distance > range * 0.85) {
+            stepToward(target.x, target.y, dt)
+        } else {
+            state.moving = false
+            state.facingX = target.x - state.px
+            state.facingY = target.y - state.py
+            if (state.attackCooldownMs <= 0) attackMonster(target)
+        }
+    }
+
+    private fun stepToward(tx: Double, ty: Double, dt: Long) {
+        val dx = tx - state.px
+        val dy = ty - state.py
+        val len = hypot(dx, dy)
+        if (len < 0.01) return
+        state.facingX = dx / len
+        state.facingY = dy / len
+        // 큰 장애물은 옆으로 돌아갑니다.
+        val distance = speed() * 0.85 * dt / 1000.0
+        val beforeX = state.px
+        val beforeY = state.py
+        tryMove(dx / len * distance, dy / len * distance)
+        if (abs(state.px - beforeX) < 0.0001 && abs(state.py - beforeY) < 0.0001) {
+            tryMove(-dy / len * distance, dx / len * distance)
+        }
+        state.moving = true
+    }
+
+    private fun regen(dt: Long) {
+        state.regenTimerMs += if (state.hasteActive()) dt * 2 else dt
+        if (state.regenTimerMs >= 2500) {
+            state.regenTimerMs = 0
+            if (state.player.hp < state.player.maxHp()) state.player.heal(1 + state.player.level / 3)
+            if (state.player.mp < state.player.maxMp()) state.player.restoreMana(1 + state.player.level / 4)
+        }
+    }
+
+    private fun pickUpLoot() {
+        val iterator = state.ground.iterator()
+        while (iterator.hasNext()) {
+            val item = iterator.next()
+            val distance = state.distanceTo(item.x, item.y)
+            if (distance <= 0.85) {
+                if (state.inventory.add(item.itemId, item.count, item.enhance)) {
+                    state.effect(EffectKind.LOOT, item.x, item.y - 0.4, "+${item.def.name}", 900)
+                    state.log("${item.def.name} ${if (item.count > 1) "${item.count}개 " else ""}획득", LogTone.LOOT)
+                    iterator.remove()
+                } else if (distance <= 0.85) {
+                    // 가방이 가득 차면 줍지 않고 그대로 둡니다(한 번만 알림).
+                    if (state.elapsedMs % 5000 < 100) {
+                        state.log("가방이 가득 찼습니다. 상인에게 팔거나 창고에 맡기세요.", LogTone.BAD)
+                    }
+                }
+            }
+        }
+    }
+
+    private fun ageEffects(dt: Long) {
+        val iterator = state.effects.iterator()
+        while (iterator.hasNext()) {
+            val effect = iterator.next()
+            effect.ageMs += dt
+            if (effect.kind != EffectKind.LEVEL) effect.y -= dt * 0.0004
+            if (effect.ageMs >= effect.lifeMs) iterator.remove()
+        }
+    }
+
+    // ------------------------------------------------------------------ 아이템·스킬
+
+    private fun useQuickSlot(index: Int) {
+        if (state.dead) return
+        when (index) {
+            0 -> usePotion(Items.RED_POTION)
+            1 -> usePotion(Items.GREEN_POTION)
+            2 -> useReturnScroll()
+            3 -> useTeleportScroll()
+            4 -> castFireball()
+            5 -> castHeal()
+        }
+    }
+
+    private fun usePotion(itemId: String): Boolean {
+        if (state.actionCooldownMs > 0) return false
+        val def = ItemCatalog.def(itemId)
+        if (state.inventory.countOf(itemId) <= 0) {
+            state.log("${def.name}이(가) 없습니다.", LogTone.BAD)
+            state.actionCooldownMs = 500
+            return false
+        }
+        state.inventory.remove(itemId, 1)
+        state.actionCooldownMs = 700
+        when {
+            def.heal > 0 -> {
+                state.player.heal(def.heal)
+                state.effect(EffectKind.HEAL, state.px, state.py - 0.7, "+${def.heal}")
+                state.log("${def.name} 사용 · HP +${def.heal}", LogTone.GOOD)
+            }
+            def.hasteMs > 0 -> {
+                state.hasteUntilMs = state.elapsedMs + def.hasteMs
+                state.effect(EffectKind.HEAL, state.px, state.py - 0.7, "HASTE")
+                state.log("${def.name} 사용 · 이동·공격 속도 상승", LogTone.GOOD)
+            }
+        }
+        return true
+    }
+
+    private fun useReturnScroll() {
+        if (state.inventory.countOf(Items.RETURN_SCROLL) <= 0) {
+            state.log("귀환 주문서가 없습니다.", LogTone.BAD)
+            return
+        }
+        state.inventory.remove(Items.RETURN_SCROLL, 1)
+        state.zoneId = Zones.VILLAGE
+        state.zone = Zones.of(state.zoneId)
+        state.px = 19.5
+        state.py = 27.5
+        state.zoneCooldownMs = 2000
+        state.spawnZoneMonsters()
+        state.log("귀환 주문서로 마을에 돌아왔습니다.", LogTone.GOOD)
+    }
+
+    private fun useTeleportScroll() {
+        if (state.inventory.countOf(Items.TELEPORT_SCROLL) <= 0) {
+            state.log("순간이동 주문서가 없습니다.", LogTone.BAD)
+            return
+        }
+        state.inventory.remove(Items.TELEPORT_SCROLL, 1)
+        val (x, y) = state.zone.randomWalkable(rng)
+        state.px = x
+        state.py = y
+        state.zoneCooldownMs = 1500
+        state.log("순간이동 주문서로 ${state.zone.name} 안에서 자리를 옮겼습니다.", LogTone.GOOD)
+    }
+
+    private fun castFireball() {
+        if (state.attackCooldownMs > 0) return
+        val cost = if (state.player.job == Job.WIZARD) 12 else 18
+        val target = state.nearestMonster(maxDistance = 6.5) ?: run {
+            state.log("파이어볼을 쏠 대상이 없습니다.", LogTone.BAD)
+            return
+        }
+        if (!state.player.spendMana(cost)) {
+            state.log("마나가 모자랍니다.", LogTone.BAD)
+            return
+        }
+        state.attackCooldownMs = 900
+        val damage = 18 + state.player.intel * 2 + (state.equipment.weapon?.def?.magic ?: 0)
+        target.hp -= damage
+        target.chasing = true
+        target.hitFlashMs = 260
+        state.effect(EffectKind.SKILL, (state.px + target.x) / 2, (state.py + target.y) / 2, "🔥", 380)
+        state.effect(EffectKind.CRIT, target.x, target.y - 0.5, "$damage")
+        state.log("파이어볼! ${target.def.name} 에게 $damage 피해", LogTone.NORMAL)
+        if (target.hp <= 0) killMonster(target)
+    }
+
+    private fun castHeal() {
+        if (state.attackCooldownMs > 0) return
+        val cost = 15
+        if (!state.player.spendMana(cost)) {
+            state.log("마나가 모자랍니다.", LogTone.BAD)
+            return
+        }
+        val amount = 32 + state.player.intel * 2
+        state.player.heal(amount)
+        state.attackCooldownMs = 700
+        state.effect(EffectKind.HEAL, state.px, state.py - 0.8, "+$amount")
+        state.log("힐! HP +$amount", LogTone.GOOD)
+    }
+
+    // ------------------------------------------------------------------ 장비·강화·창고
+
+    private fun equip(uid: Long) {
+        val stack = state.inventory.slots.firstOrNull { it.uid == uid } ?: return
+        val def = stack.def
+        if (!def.equippable) {
+            state.log("${def.name}은(는) 장비가 아닙니다.", LogTone.BAD)
+            return
+        }
+        if (!def.usableBy(state.player.job)) {
+            state.log("${state.player.job.korean}는 ${def.name}을(를) 쓸 수 없습니다.", LogTone.BAD)
+            return
+        }
+        if (state.player.level < def.minLevel) {
+            state.log("${def.name}은(는) 레벨 ${def.minLevel} 부터 착용할 수 있습니다.", LogTone.BAD)
+            return
+        }
+        state.inventory.slots.remove(stack)
+        val old = state.equipment.equip(stack)
+        if (old != null) state.inventory.addStack(old)
+        state.log("${stack.name} 착용", LogTone.GOOD)
+    }
+
+    private fun unequip(category: ItemCategory) {
+        val stack = state.equipment.unequip(category) ?: return
+        if (state.inventory.isFull()) {
+            state.equipment.equip(stack)
+            state.log("가방이 가득 차서 벗을 수 없습니다.", LogTone.BAD)
+            return
+        }
+        state.inventory.addStack(stack)
+        state.log("${stack.name} 해제", LogTone.NORMAL)
+    }
+
+    private fun enhance(uid: Long) {
+        val inBag = state.inventory.slots.firstOrNull { it.uid == uid }
+        val equipped = state.equipment.all().firstOrNull { it.uid == uid }
+        val stack = inBag ?: equipped
+        if (stack == null) {
+            state.log("강화할 장비를 찾지 못했습니다.", LogTone.BAD)
+            return
+        }
+        if (!Enhancement.canEnhance(stack)) {
+            state.log(Enhancement.describe(stack), LogTone.BAD)
+            return
+        }
+        val scroll = Enhancement.scrollFor(stack) ?: return
+        if (state.inventory.countOf(scroll) <= 0) {
+            state.log("${ItemCatalog.def(scroll).name}이(가) 없습니다.", LogTone.BAD)
+            return
+        }
+        state.inventory.remove(scroll, 1)
+        val result = Enhancement.attempt(stack, scroll, rng)
+        state.log(result.message, if (result.destroyed) LogTone.BAD else LogTone.GOOD)
+        state.effect(
+            if (result.destroyed) EffectKind.DAMAGE else EffectKind.LEVEL,
+            state.px,
+            state.py - 0.9,
+            if (result.destroyed) "증발…" else "+${result.level}",
+            1400
+        )
+        if (result.destroyed) {
+            if (inBag != null) state.inventory.slots.remove(inBag)
+            if (equipped != null) {
+                when (equipped.def.category) {
+                    ItemCategory.WEAPON -> state.equipment.weapon = null
+                    ItemCategory.ARMOR -> state.equipment.armor = null
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    private fun deposit(uid: Long) {
+        val stack = state.inventory.slots.firstOrNull { it.uid == uid } ?: return
+        if (!state.warehouse.addStack(stack)) {
+            state.log("창고가 가득 찼습니다.", LogTone.BAD)
+            return
+        }
+        state.inventory.slots.remove(stack)
+        state.log("${stack.name} 을(를) 창고에 맡겼습니다.", LogTone.NORMAL)
+    }
+
+    private fun withdraw(uid: Long) {
+        val stack = state.warehouse.slots.firstOrNull { it.uid == uid } ?: return
+        if (!state.inventory.addStack(stack)) {
+            state.log("가방이 가득 찼습니다.", LogTone.BAD)
+            return
+        }
+        state.warehouse.slots.remove(stack)
+        state.log("${stack.name} 을(를) 창고에서 꺼냈습니다.", LogTone.NORMAL)
+    }
+}
+
+/** 아이템 판매·강화 화면에서 쓰는 짧은 도우미. */
+fun ItemStack.priceLine(): String = "${def.name} ×${count} · ${Shop.sellPrice(this)} 아데나"
+
+/** 세이브 파일을 읽어 엔진을 다시 만듭니다. */
+fun restoreEngine(json: String, rng: Rng = DefaultRng()): OfflineWorldEngine {
+    val state = SaveCodec.decode(json)
+    return OfflineWorldEngine(state, rng)
+}

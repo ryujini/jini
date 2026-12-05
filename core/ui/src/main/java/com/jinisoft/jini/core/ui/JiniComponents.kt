@@ -47,7 +47,8 @@ object JiniFeaturePalette {
         JiniFeatureIcons.MEETING to (Color(0xFF9A5B2D) to Color(0xFFF2DCC4)),
         JiniFeatureIcons.SUBTITLE to (Color(0xFF2F7A8A) to Color(0xFFC6E6EC)),
         JiniFeatureIcons.JANGGI to (Color(0xFF7A2F3A) to Color(0xFFEFC9CF)),
-        JiniFeatureIcons.BASKET to (Color(0xFF4C7A2F) to Color(0xFFD7E8C4))
+        JiniFeatureIcons.BASKET to (Color(0xFF4C7A2F) to Color(0xFFD7E8C4)),
+        JiniFeatureIcons.JOLRAMAN to (Color(0xFF4A3B6B) to Color(0xFFDED6F0))
     )
 
     fun colors(iconKey: String): Pair<Color, Color> =
@@ -63,7 +64,8 @@ object JiniFeaturePalette {
             JiniFeatureIcons.MEETING to "회",
             JiniFeatureIcons.SUBTITLE to "자",
             JiniFeatureIcons.JANGGI to "장",
-            JiniFeatureIcons.BASKET to "바"
+            JiniFeatureIcons.BASKET to "바",
+            JiniFeatureIcons.JOLRAMAN to "졸"
         )
         return explicit[iconKey] ?: displayName.take(1).ifBlank { "?" }
     }
