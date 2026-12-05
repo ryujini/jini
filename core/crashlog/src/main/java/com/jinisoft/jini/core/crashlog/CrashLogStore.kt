@@ -155,9 +155,12 @@ class CrashLogStore(
         return target
     }
 
-    /** 오류 기록 파일인지(일반 `jini-error-`, v1.0.14 VPN 로그 `지니오류기록_VPN_`). */
+    /** 오류 기록 파일인지(일반 `jini-error-`, VPN 로그·패치 테스트·개선사항). */
     private fun isLogFile(name: String): Boolean =
-        name.startsWith(PREFIX) || name.startsWith(VPN_PREFIX)
+        name.startsWith(PREFIX) ||
+            name.startsWith(VPN_PREFIX) ||
+            name.startsWith(PATCH_TEST_PREFIX) ||
+            name.startsWith(IMPROVEMENT_PREFIX)
 
     private fun byName(): Array<File>? = dir.listFiles { f -> f.isFile && isLogFile(f.name) }
 
@@ -238,6 +241,12 @@ class CrashLogStore(
 
         /** v1.0.14: VPN 로그를 오류 기록과 같은 폴더에 남길 때 쓰는 앞머리. */
         const val VPN_PREFIX = "지니오류기록_VPN_"
+
+        /** v1.0.14: 홈 › 패치 정보에서 [실패]를 눌러 남기는 기록. */
+        const val PATCH_TEST_PREFIX = "지니오류기록_패치테스트_"
+
+        /** v1.0.14: 홈 › 패치 정보의 개선사항 저장. */
+        const val IMPROVEMENT_PREFIX = "지니오류기록_개선사항_"
 
         const val HEADER = "# 지니 오류 기록 v1"
         const val STACK_MARK = "--- stacktrace ---"

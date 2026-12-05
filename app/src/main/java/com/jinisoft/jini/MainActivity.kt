@@ -77,7 +77,8 @@ class MainActivity : ComponentActivity() {
                     apiLevel = Build.VERSION.SDK_INT,
                     onOpen = { feature -> JiniLauncher.open(this, feature) },
                     onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
-                    onOpenResourceSettings = { startActivity(Intent(this, SettingsActivity::class.java)) }
+                    onOpenResourceSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    onOpenErrorLog = { startActivity(Intent(this, ErrorLogActivity::class.java)) }
                 )
             }
         }
@@ -97,7 +98,9 @@ fun HomeScreen(
     apiLevel: Int,
     onOpen: (JiniFeatureEntry) -> Unit,
     onOpenSettings: () -> Unit,
-    onOpenResourceSettings: () -> Unit
+    onOpenResourceSettings: () -> Unit,
+    /** v1.0.14: 패치 정보 카드의 '오류 로그 열기'. */
+    onOpenErrorLog: (() -> Unit)? = null
 ) {
     val manager = JiniResources.manager()
     val statuses: Map<String, ResourceStatus> =
@@ -193,6 +196,12 @@ fun HomeScreen(
                 )
             }
         }
+
+        // v1.0.14 (사용자 요구): 이번 버전에서 바뀐 항목을 확인하고, 실패 사유·개선사항을 남깁니다.
+        PatchInfoCard(
+            versionName = BuildConfig.VERSION_NAME,
+            onOpenErrorLog = onOpenErrorLog
+        )
     }
 }
 

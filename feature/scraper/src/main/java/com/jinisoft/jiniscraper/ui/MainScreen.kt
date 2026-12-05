@@ -878,6 +878,7 @@ private fun TargetCard(targetKind: TargetKind, enabled: Boolean, onSelect: (Targ
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun ProgressCard(state: ScrapeState, maxLinks: Int) {
     val progress = state.progress
     SectionCard(title = "진행 상황") {
@@ -1028,7 +1029,6 @@ private fun ResultSummary(
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
-            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Button(
                 onClick = onCopyAll,

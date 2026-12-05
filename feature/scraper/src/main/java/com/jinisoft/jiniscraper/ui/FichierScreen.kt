@@ -832,7 +832,6 @@ private fun ProgressCard(
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     OutlinedButton(onClick = onCopyAll, shape = RoundedCornerShape(12.dp)) {
                         Text("전체 복사", maxLines = 1, softWrap = false)

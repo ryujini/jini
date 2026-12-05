@@ -50,6 +50,10 @@ object CrashIssueBuilder {
     /** 이슈에 붙이는 라벨. 저장소에 라벨이 없으면 라벨 없이 다시 보냅니다. */
     const val LABEL = "crash-log"
 
+    /** v1.0.14: 홈에서 남긴 기록의 모듈 이름(이 접두어로 사용자 기록을 구분합니다). */
+    const val MODULE_PATCH_TEST = "patch-test"
+    const val MODULE_IMPROVEMENT = "improvement"
+
     /** GitHub 이슈 제목은 256자까지입니다. 여유를 두고 자릅니다. */
     const val TITLE_LIMIT = 200
 
@@ -71,15 +75,27 @@ object CrashIssueBuilder {
      *
      * 앱을 죽인 크래시는 모두, 그리고 기능이 잡아서 넘긴 예외도 올립니다.
      * (요약 문자열만 있는 '네트워크 실패' 같은 기록까지 이슈로 만들면 저장소가 금세 지저분해집니다.)
+     *
+     * v1.0.14: 홈 › 패치 정보에서 남긴 **패치 테스트 실패**(`patch-test`)와
+     * **개선사항**(`improvement`)도 같은 업로드 경로로 올립니다(사용자 요구).
      */
-    fun shouldUpload(entry: CrashLogEntry): Boolean = isCrash(entry) || hasStackTrace(entry)
+    fun shouldUpload(entry: CrashLogEntry): Boolean =
+        isCrash(entry) || hasStackTrace(entry) || isUserNote(entry)
+
+    /** 사용자가 홈에서 남긴 기록(패치 테스트 실패·개선사항)인지. */
+    fun isUserNote(entry: CrashLogEntry): Boolean =
+        entry.module.startsWith(MODULE_PATCH_TEST) || entry.module.startsWith(MODULE_IMPROVEMENT)
 
     /** 같은 오류인지 가리는 지문. 모듈·요약·스택트레이스가 모두 같아야 같은 오류로 봅니다. */
     fun fingerprint(entry: CrashLogEntry): String =
         sha256(entry.module + "\n" + entry.summary + "\n" + entry.stacktrace)
 
     fun title(entry: CrashLogEntry, versionName: String, versionCode: Int): String {
-        val prefix = "[Crash] v$versionName ($versionCode) · "
+        val prefix = when {
+            entry.module.startsWith(MODULE_PATCH_TEST) -> "[패치실패] v$versionName ($versionCode) · "
+            entry.module.startsWith(MODULE_IMPROVEMENT) -> "[개선사항] v$versionName ($versionCode) · "
+            else -> "[Crash] v$versionName ($versionCode) · "
+        }
         val room = (TITLE_LIMIT - prefix.length).coerceAtLeast(24)
         val summary = entry.summary.replace(Regex("\\s+"), " ").trim().ifBlank { "알 수 없는 오류" }
         return prefix + summary.take(room)
@@ -96,7 +112,13 @@ object CrashIssueBuilder {
         val shown = if (trimmed) stack.take(BODY_STACK_LIMIT) else stack
         return buildString {
             appendLine("<!-- jini-crash:${fingerprint.take(12)} -->")
-            appendLine("지니 앱이 자동으로 올린 오류 기록입니다.")
+            appendLine(
+                if (isUserNote(entry)) {
+                    "지니 홈 › 패치 정보에서 사용자가 남긴 기록입니다."
+                } else {
+                    "지니 앱이 자동으로 올린 오류 기록입니다."
+                }
+            )
             appendLine()
             appendLine("- 발생 시각: ${entry.timeLabel}")
             appendLine("- 앱 버전: $versionName ($versionCode)")
@@ -111,7 +133,7 @@ object CrashIssueBuilder {
             if (entry.note.isNotBlank()) appendLine("- 참고: ${entry.note.replace('\n', ' ')}")
             appendLine("- 지문: ${fingerprint.take(12)}")
             appendLine()
-            appendLine("### 스택트레이스")
+            appendLine(if (isUserNote(entry)) "### 남긴 내용" else "### 스택트레이스")
             appendLine(FENCE)
             appendLine(shown)
             if (trimmed) appendLine("… (${stack.length - BODY_STACK_LIMIT}자 생략)")
