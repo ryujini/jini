@@ -23,8 +23,15 @@
 - 로컬에서는 고친 모듈의 **빠른 컴파일 확인**(예: `:feature:xxx:compileDebugKotlin`)까지만 합니다.
 - 서명은 저장소가 아니라 **Actions 시크릿**으로 넣습니다. 공통 서명 키는 `jini-apps-release.p12`
   (별칭 `jini-release`)를 사용하고, **키 파일·패스워드·API 키는 절대 저장소에 올리지 않습니다.**
-- 빌드가 끝나면 Actions 아티팩트에서 APK 를 받아 `apksigner` · `aapt` 로
-  서명·`versionName`·`versionCode` 를 검증한 뒤 GitHub Release 를 만듭니다.
+  시크릿 이름: `SIGNING_KEYSTORE_B64`(키스토어 base64), `SIGNING_ALIAS`, `SIGNING_STORE_PASS`,
+  `SIGNING_KEY_PASS`, `GEMINI_API_KEY`.
+- `build.yml` 이 `SIGNING_KEYSTORE_B64` 를 `$RUNNER_TEMP` 임시 파일로 풀어 `assembleRelease` 를
+  돌리고, 빌드 뒤 `apksigner` 로 인증서 지문을 확인합니다(공용 키 지문 `4E:F6:94:47…`).
+- **`v*` 태그를 푸시하면 GitHub Actions 가 공용 키 서명과 GitHub Release APK 업로드까지 자동으로
+  처리합니다.** 작업자는 APK 를 로컬로 내려받아 채팅에 첨부하지 않고, **GitHub Release 링크만** 전달합니다.
+  (예: `https://github.com/ryujini/jini/releases/tag/v1.0.7`)
+- 빌드 로그의 `SIGNING:` 줄이 `공용 서명키(jini-release) 확인 OK` 인지 확인합니다. `debug 키로 서명됨`
+  이면 시크릿이 빠진 것이므로 릴리스로 넘기지 않고 바로 알립니다.
 - `vX.Y.Z` 태그는 **최종 통과한 커밋**에 맞춥니다. 중간에 실패해 다시 푸시했다면 태그도 옮깁니다.
 
 ## 3. 앱 공통 동작 규칙
@@ -49,8 +56,8 @@
 
 1. 소스 수정 (시작 ~ 커밋 완료)
 2. GitHub `main` + 버전 태그 푸시
-3. GitHub Actions 서버 빌드 (워크플로 시작 ~ 완료)
-4. APK 다운로드·검증 + GitHub Release 업로드
+3. GitHub Actions 서버 빌드 (워크플로 시작 ~ 완료, 서명 확인 포함)
+4. GitHub Release 자동 업로드 확인 + 릴리스 링크 전달
 
 - 시각은 `date +%s` 로 재고, 소수점 없이 **초 단위**로 기록합니다.
 - 릴리스가 끝나면 §6 표에 그 버전의 시간을 채워 넣습니다.
