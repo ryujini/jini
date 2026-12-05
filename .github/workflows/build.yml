@@ -76,13 +76,25 @@ jobs:
           set -e
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           echo "APK: $APK"
-          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
-          "$APKSIGNER" verify --print-certs "$APK" > "$RUNNER_TEMP/certs.txt" 2>&1 || true
-          grep -E "Signer #1 certificate (DN|SHA-256)" "$RUNNER_TEMP/certs.txt" || true
-          if grep -qi "4e:f6:94:47:31:49:b3:86" "$RUNNER_TEMP/certs.txt"; then
-            echo "SIGNING: 공용 서명키(jini-release) 확인 OK"
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(ls "$SDK"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1 || true)
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER=$(find /usr/local/lib/android "$HOME/Android" -maxdepth 6 -name apksigner -type f 2>/dev/null | head -1 || true)
+          fi
+          SIGNING_OK=no
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK" > "$RUNNER_TEMP/certs.txt" 2>&1 || true
+            grep -E "Signer #1 certificate (DN|SHA-256)" "$RUNNER_TEMP/certs.txt" || true
+            # apksigner 는 지문을 콜론 없이 소문자로 찍습니다(4ef69447…).
+            if grep -qiE "4ef69447|4E:F6:94:47" "$RUNNER_TEMP/certs.txt"; then SIGNING_OK=yes; fi
           else
-            echo "::warning::SIGNING: 공용 서명키가 아닙니다(debug 키로 서명됨). 업데이트 설치가 되지 않습니다."
+            echo "::warning::apksigner 를 찾지 못해 인증서 확인을 건너뜁니다(빌드 자체는 계속합니다)."
+          fi
+          if [ "$SIGNING_OK" = yes ]; then
+            echo "SIGNING: 공용 서명키(jini-release) 확인 OK"
+          elif [ -n "$APKSIGNER" ]; then
+            echo "::error::SIGNING: 공용 서명키가 아닙니다(debug 키로 서명됨). 업데이트 설치가 되지 않습니다."
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then exit 1; fi
           fi
           # 내장 제미나이 키가 빌드에 들어갔는지 여부만 확인합니다(키 원문은 찍지 않음).
           BUILD_CONFIG=$(find . -path '*feature/memo/build/generated*' -name BuildConfig.java | head -1)
