@@ -54,7 +54,8 @@ object VpnGate {
 
     /**
      * v1.0.7: 방금 [fetch] 가 돌려준 목록이 기기에 저장해 둔 것(캐시)이었는지.
-     * [VpnFastConnect] 가 캐시 서버만 모두 실패했을 때 즉시 새로 받을지 정하는 데 씁니다.
+     * [VpnFastConnect] 가, 최신 목록을 받지 못해 캐시로 폴백한 경우에만 후보가 모두 실패했을 때
+     * 새로 받아 다시 시도할지 정하는 데 씁니다.
      */
     @Volatile
     private var lastFromCache = false
@@ -361,25 +362,50 @@ object VpnGate {
     }
 
     /**
-     * v1.0.7: 저장해 둔 목록을 **버리고** 새로 받습니다.
-     * 저장된 서버가 모두 연결에 실패했을 때([VpnFastConnect]) 바로 부릅니다.
+     * v1.0.11 — **캐시를 먼저 쓰지 않고 최신 목록을 바로 받습니다.**
+     *
+     * 사용자 요청(2026-12-05): `"vpn 서버목록 바로 받아오는걸로 변경"`
+     * VPN 빠른 연결(시작)은 저장해 둔 목록을 먼저 시도하지 않고, VPNGate 에서 새 목록을 받아
+     * 바로 연결을 시도합니다.
+     *
+     * 1. 새 목록을 받는 데 성공하면 기기에 저장하고 그 목록으로 연결합니다.
+     * 2. 네트워크 오류 등으로 받지 못했거나 비어 있을 때만, 저장해 둔 목록(캐시)이 있으면
+     *    그 목록으로 이어 가고 그 사실을 로그에 남깁니다.
+     * 3. 캐시도 없으면 받은 실패 사유를 그대로 돌려줍니다.
+     *
+     * @param logFirst 로그에 먼저 남길 한 줄(부르는 쪽 사정에 맞게)
      */
-    fun fetchFresh(context: Context, onDone: (List<Server>?, String?) -> Unit) {
+    fun fetchFresh(
+        context: Context,
+        logFirst: String = "최신 VPN 서버 목록을 새로 받아옵니다…",
+        onDone: (List<Server>?, String?) -> Unit
+    ) {
         if (!NetGate.allowed(context)) {
             onDone(null, NetGate.offMessage())
             return
         }
         lastFromCache = false
-        VpnServerCache.clear(context)
-        VpnLog.add("LIST", "저장된 목록의 서버가 모두 실패해 새 목록을 즉시 받습니다")
+        VpnLog.add("LIST", logFirst)
         download(context) { servers, problem, raw ->
-            if (servers != null) {
+            if (servers != null && servers.isNotEmpty()) {
                 VpnServerCache.save(context, raw)
-                VpnLog.add("LIST", "VPNGate 새 목록 " + servers.size + "곳 수신 · 기기에 저장했습니다")
+                VpnLog.add("LIST", "VPNGate 최신 목록 " + servers.size + "곳 수신 · 기기에 저장했습니다")
                 onDone(servers, null)
+                return@download
+            }
+            // 최신 목록을 받지 못했을 때만 저장해 둔 목록으로 이어 갑니다(사용자 요청: 폴백만 허용).
+            val cached = VpnServerCache.load(context)
+            if (cached != null && cached.servers.isNotEmpty()) {
+                lastFromCache = true
+                VpnLog.add(
+                    "CACHE",
+                    "최신 목록을 받지 못해( " + (problem ?: "서버가 없습니다") + " ) 저장해 둔 " +
+                        cached.ageLabel() + " 목록 " + cached.servers.size + "곳으로 이어 갑니다"
+                )
+                onDone(cached.servers, null)
             } else {
-                VpnLog.add("LIST", "새 목록도 받지 못했습니다 · " + problem)
-                onDone(null, problem)
+                VpnLog.add("LIST", "최신 목록도 받지 못하고 저장된 목록도 없습니다 · " + problem)
+                onDone(null, problem ?: "지금 쓸 수 있는 서버가 없어요")
             }
         }
     }

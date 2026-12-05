@@ -6683,9 +6683,9 @@ class MainActivity : Activity() {
      * 🌐 무료 VPN 창 (v1.0.4).
      *
      * 사용자 요구대로 창은 **깔끔하게** 유지합니다. 서버 목록·속도·설명 글은 넣지 않고,
-     * 상태 한 줄과 [▶ 시작] / [■ 종료] 단추 하나만 둡니다. 시작을 누르면 서버마다 정해진 시간
-     * (v1.0.9: 서버당 2분, IP 할당 뒤에도 연결될 때까지 계속 대기)만 붙어 보고 안 되면 즉시
-     * 다음 서버로 넘어가며([VpnFastConnect]) 빠르게 연결됩니다.
+     * 상태 한 줄과 [▶ 시작] / [■ 종료] 단추 하나만 둡니다. 시작을 누르면 최신 서버 목록을 새로 받아
+     * ([VpnGate.fetchFresh]) 서버마다 붙여 보고 안 되면 즉시 다음 서버로 넘어가며([VpnFastConnect])
+     * 빠르게 연결됩니다. (v1.0.11: 서버당 시간 제한을 없애고 엔진 응답을 그대로 기다립니다.)
      */
     private fun showVpnSheet() {
         if (!NetGate.allowed(this)) {
@@ -7034,8 +7034,9 @@ class MainActivity : Activity() {
     }
 
     /**
-     * v1.0.4: VPN 창의 [시작] — 서버마다 정해진 시간(v1.0.9: 서버당 2분 · IP 할당 뒤에도
-     * 연결 완료까지 대기) 만 붙어 보고 안 되면 곧바로 다음 서버로 넘어가는 빠른 연결을 시작합니다.
+     * v1.0.4: VPN 창의 [시작] — **최신 서버 목록을 새로 받아**([VpnGate.fetchFresh]) 서버마다
+     * 붙여 보고 안 되면 곧바로 다음 서버로 넘어가는 빠른 연결을 시작합니다(v1.0.11: 서버당 시간
+     * 제한 없이 엔진이 연결·끊김을 알릴 때까지 기다립니다).
      * VPN 권한은 처음 한 번만 묻습니다.
      */
     private fun startVpnFast() {
@@ -7043,13 +7044,17 @@ class MainActivity : Activity() {
             toast(NetGate.offMessage())
             return
         }
-        toast("VPN 서버 목록을 받고 있어요…")
-        VpnGate.fetch(this) { servers, problem ->
-            if (isFinishing || isDestroyed) return@fetch
+        toast("최신 VPN 서버 목록을 받고 있어요…")
+        // v1.0.11: 이전에 돌던 자동 전환 감시가 시도 중인 서버를 가로채 바꾸지 않도록 먼저 멈춥니다.
+        stopVpnWatch()
+        // v1.0.11: 저장해 둔 목록(캐시)을 먼저 쓰지 않고, VPNGate 에서 최신 목록을 바로 받아 시도합니다.
+        // 받지 못했을 때만 저장해 둔 목록으로 이어 갑니다([VpnGate.fetchFresh] 안에서 처리).
+        VpnGate.fetchFresh(this) { servers, problem ->
+            if (isFinishing || isDestroyed) return@fetchFresh
             val pool = VpnAutoSwitch.candidates(servers.orEmpty())
             if (pool.isEmpty()) {
                 toast(problem ?: "지금 쓸 수 있는 서버가 없어요")
-                return@fetch
+                return@fetchFresh
             }
             val intent = VpnTunnel.prepare(this)
             if (intent != null) {
@@ -7060,7 +7065,7 @@ class MainActivity : Activity() {
                     pendingFastVpnPool = null
                     toast("VPN 권한 창을 열지 못했어요")
                 }
-                return@fetch
+                return@fetchFresh
             }
             beginFastVpn(pool)
         }

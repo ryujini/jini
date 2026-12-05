@@ -98,20 +98,6 @@ object VpnTunnel {
     const val PREF_PHASE = "vpn_phase"
 
     /**
-     * v2.3.2 (VPN 수정 1): 연결을 시작한 뒤 이만큼 안에 `연결됨`이 안 오면 스스로 끊습니다.
-     *
-     * 사용자 신고: v2.3.1 에서 `연결 중…` 에서 멈춘 채 폰 인터넷이 막혔습니다. VpnService 는
-     * 터널을 잡았는데 엔진이 붙지 못하면 트래픽이 갈 곳이 없어 먹통이 됩니다. 기다리기만 하지
-     * 않고, 시간이 지나면 **끊고 실패 사유를 보여 줍니다**.
-     *
-     * v1.0.8: 서버 한 대를 기다리는 시간을 **2분(120초)** 으로 늘렸으므로, 이 안전선도 그보다
-     * 조금 길게(125초) 둡니다. (2분이 되기 전에 이 시계가 먼저 끊어 버리면 "서버당 2분"이
-     * 지켜지지 않습니다. 실제로는 [VpnFastConnect] 가 서버당 2분 타이머로 먼저 판단해 다음
-     * 서버로 넘어갑니다. v1.0.9 부터는 IP 할당(`ASSIGN_IP`) 뒤에도 이 2분을 다 기다립니다.)
-     */
-    const val CONNECT_TIMEOUT_MS = 125_000L
-
-    /**
      * v2.3.3 (VPN 끊김 수정): `conn.stop()` 을 보낸 뒤 기기의 VPN 인터페이스가 실제로 내려갈 때까지
      * 기다리는 시간. 이 시간 안에 내려가지 않으면 "꺼짐"이라고 적지 않고 실패로 알립니다.
      */
@@ -154,12 +140,13 @@ object VpnTunnel {
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
 
-    /** [CONNECT_TIMEOUT_MS] 안에 붙지 못하면 끊는 시계. */
-    private var timeoutWatch: Runnable? = null
-
     /**
      * v1.0.7: `ASSIGN_IP`(기기에 tun 이 열린 순간)를 로그에 남기기 위해 연결 중에 잠깐잠깐
      * 기기 VPN 인터페이스를 보는 시계와, 이미 남겼는지 표시.
+     *
+     * v1.0.11: 예전의 "125초 강제 연결 타임아웃" 시계는 없앴습니다. 사용자 요청대로 시간이
+     * 지나도 우리가 끊지 않고, OpenVPN 엔진이 `CONNECTED`·`DISCONNECTED`·`ERROR` 를 알릴 때까지
+     * 그대로 기다립니다(엔진 기본 동작).
      */
     private var ipWatch: Runnable? = null
     private var ipLogged = false
@@ -217,7 +204,6 @@ object VpnTunnel {
         markAttempt()
         problemText = null
         setPhase(app, VpnPhase.CONNECTING)
-        armTimeout(app)
         return try {
             bind(app)
             OpenVPNService.startService(
@@ -229,7 +215,7 @@ object VpnTunnel {
                 JiniVpnNotification::class.java.name,
                 emptyArray()
             )
-            VpnLog.add("WAIT", "OpenVPN 엔진에 설정을 넘겼습니다. 응답을 기다립니다 (최대 2분)")
+            VpnLog.add("WAIT", "OpenVPN 엔진에 설정을 넘겼습니다. 엔진이 연결·끊김을 알릴 때까지 기다립니다")
             startIpWatch(app)
             null
         } catch (t: Throwable) {
@@ -238,23 +224,6 @@ object VpnTunnel {
             setPhase(app, VpnPhase.ERROR)
             problemText
         }
-    }
-
-    /**
-     * v2.3.2: 연결 감시 시계를 켭니다. [CONNECT_TIMEOUT_MS] 안에 `연결됨`이 오지 않으면
-     * 터널을 닫아 폰 인터넷을 돌려주고, 실패 사유를 남깁니다(가짜 연결 금지).
-     */
-    private fun armTimeout(context: Context) {
-        cancelTimeout()
-        val watch = Runnable { onConnectTimeout(context) }
-        timeoutWatch = watch
-        main.postDelayed(watch, CONNECT_TIMEOUT_MS)
-    }
-
-    private fun cancelTimeout() {
-        timeoutWatch?.let { main.removeCallbacks(it) }
-        timeoutWatch = null
-        stopIpWatch()
     }
 
     /**
@@ -287,21 +256,6 @@ object VpnTunnel {
         ipWatch = null
     }
 
-    private fun onConnectTimeout(context: Context) {
-        timeoutWatch = null
-        val now = phase ?: readPhase(context)
-        if (now != VpnPhase.CONNECTING && now != VpnPhase.RECONNECTING) return
-        val app = context.applicationContext
-        VpnLog.add("FAIL", "2분이 넘도록 서버와 연결되지 않아 스스로 끊습니다")
-        // 먼저 터널을 닫아야 폰 인터넷이 살아납니다(연결된 척 남겨 두지 않습니다).
-        // v2.3.3: 끊기가 비동기가 되었으므로, **다 내려간 뒤에** 사유를 남깁니다.
-        disconnect(app) {
-            if (isOn(app)) return@disconnect
-            problemText = "2분 안에 서버와 연결되지 않아 스스로 끊었어요. [▶ 시작] 로 다시 시도해 주세요"
-            setPhase(app, VpnPhase.ERROR)
-        }
-    }
-
     /** 엔진에 붙어 상태 알림을 받습니다. 이미 붙어 있으면 다시 붙지 않습니다. */
     private fun bind(context: Context) {
         if (connection != null) return
@@ -320,7 +274,7 @@ object VpnTunnel {
         if (!isOn(context)) {
             // 실패 사유(ERROR)는 엔진이 늦게 보내는 콜백으로 지우지 않습니다.
             if (phase == VpnPhase.ERROR) return
-            cancelTimeout()
+            stopIpWatch()
             setPhase(context, VpnPhase.OFF)
             return
         }
@@ -331,7 +285,7 @@ object VpnTunnel {
             // 연결됨을 받으면 실패 사유와 감시 시계를 지웁니다(기기에 VPN 이 실제로 있는지는
             // [phase] 가 읽을 때마다 따로 확인합니다).
             problemText = null
-            cancelTimeout()
+            stopIpWatch()
         }
         if (next == VpnPhase.ERROR) {
             VpnLog.add("FAIL", problemText ?: "엔진이 연결 실패를 알렸습니다")
@@ -382,7 +336,7 @@ object VpnTunnel {
     fun disconnect(context: Context?, onDone: ((Boolean) -> Unit)?) {
         if (context == null) return
         val app = context.applicationContext
-        cancelTimeout()
+        stopIpWatch()
         setOn(app, false)
         problemText = null
         val known = connection

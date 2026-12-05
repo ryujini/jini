@@ -5,32 +5,32 @@ import android.os.Handler
 import android.os.Looper
 
 /**
- * 무료 VPN 의 **빠른 연결 시도** (v1.0.5 → v1.0.9).
+ * 무료 VPN 의 **빠른 연결 시도** (v1.0.5 → v1.0.11).
  *
- * 사용자 요구: [시작] 을 누르면 서버 하나에 길게 매달리지 말고, 서버마다 정해진 시간만 붙어
- * 보고 안 되면 곧바로 다음 서버로 넘어가기를 반복해 빨리 연결되게 해 달라.
+ * 사용자 요구: [시작] 을 누르면 서버 하나에 길게 매달리지 말고, 서버마다 붙여 보고 안 되면
+ * 곧바로 다음 서버로 넘어가기를 반복해 빨리 연결되게 해 달라.
  *
- * ## v1.0.9 에서 바뀐 것 (사용자 피드백: "Assign_ip 나오면 오래기다려보자")
- * 1. **서버당 전체 시간 2분(120초)**([ATTEMPT_MS]) — v1.0.8 과 같습니다.
- * 2. **`ASSIGN_IP` 뒤 조기 끊기를 없앴습니다.** IP 를 받았다면 거의 연결된 것으로 보고,
- *    남은 2분 타이머가 끝날 때까지 `CONNECTED` 가 될 때까지 **계속 기다립니다**.
- *    (v1.0.8 은 IP 를 받고 15초 안에 붙지 못하면 곧바로 다음 서버로 넘어갔습니다.)
+ * ## v1.0.11 에서 바뀐 것
+ * 사용자 요청(2026-12-05): `"vpn 서버목록 바로 받아오는걸로 변경하고 타임아웃 지우고 디폴트로 해"`
+ * 1. **우리가 건 시간 제한을 없앴습니다.** v1.0.9 의 서버당 2분(120초) 강제 타임아웃
+ *    (`ATTEMPT_MS`·`Decision.TIMEOUT`)을 지웠습니다. 시간이 지났다고 끊지 않고 OpenVPN 엔진이
+ *    스스로 `CONNECTED` 또는 `DISCONNECTED`·`ERROR`·`OFF` 를 알릴 때까지 그대로 기다립니다
+ *    (엔진 기본 타임아웃·연결 시도 동작).
+ * 2. **`ASSIGN_IP` 뒤에도 포기하지 않습니다** — IP 를 받으면 거의 연결된 것으로 보고 계속 기다립니다.
  * 3. **인증 실패는 즉시 스킵** — `AUTH`(엔진 `CONNECTING`) 단계까지 갔다가 `ASSIGN_IP` 없이
  *    `DISCONNECTED` 로 닫히면 재시도하지 않고 **곧바로 실패 처리 + 차단 후보 기록** 후 다음 서버로.
  * 4. **UDP·다른 포트 후보를 앞쪽에서 함께 시험** — [VpnGate.fastConnectOrder] 로 후보를 정렬해
  *    TCP 443 만 연달아 물고 늘어지지 않게 합니다.
  * 5. 다음 서버로 넘어가기 전에 [VpnTunnel.disconnect] 로 **기존 터널을 완전히 닫습니다**.
- * 6. 저장해 둔 목록(캐시)의 서버가 **모두** 실패하면 [VpnGate.fetchFresh] 로 새 목록을 즉시
- *    받아 한 번 더 시도합니다.
+ * 6. [start] 에 넘긴 목록은 화면(MainActivity)이 **최신 VPNGate 목록**([VpnGate.fetchFresh])을 받아
+ *    넘깁니다. 그마저 받지 못해 저장해 둔 목록(캐시)으로 이어 간 경우에만, 후보가 모두 실패하면
+ *    새 목록을 한 번 더 받아 시도합니다.
  * 7. 진행 과정을 [VpnLog] 에 남겨 VPN 창의 실시간 로그에 그대로 보입니다.
  *
  * 판단 규칙은 [VpnAttemptPolicy] 에 따로 두어 단위 테스트로 고정합니다.
  * 화면(MainActivity)은 [start] 에 넘긴 콜백으로 진행 상황만 받아 표시합니다.
  */
 object VpnFastConnect {
-
-    /** 서버 한 대에 붙어 보는 전체 시간 (v1.0.8: 사용자 요구로 2분). */
-    const val ATTEMPT_MS = VpnAttemptPolicy.ATTEMPT_MS
 
     /** 연결 상태를 다시 보는 간격. 붙는 즉시·끊기는 즉시 알아채기 위한 것입니다. */
     private const val POLL_MS = 1_000L
@@ -67,16 +67,13 @@ object VpnFastConnect {
     /** 새 목록을 받아 다시 시도했는지 (무한 반복 방지). */
     private var refreshed = false
 
-    /** 지금 기다리는 서버와, 그 서버를 시도하기 시작한 시각. */
+    /** 지금 기다리는 서버. */
     private var attemptServer: VpnGate.Server? = null
-    private var startedAt = 0L
 
     /**
-     * 이번 서버에서 처음 본 단계들.
-     * `authSeenAt` 은 엔진이 인증(`CONNECTING`)에 들어간 시각, `ipAssignedAt` 은 기기의 `tun` 이
-     * 열린(`ASSIGN_IP`) 시각입니다(0 이면 아직 못 봄).
+     * 이번 서버에서 기기의 `tun` 이 열린(`ASSIGN_IP`) 시각입니다(0 이면 아직 못 봄).
+     * IP 없이 끊긴 서버와 IP 를 받은 뒤 끊긴 서버를 가르는 데 씁니다.
      */
-    private var authSeenAt = 0L
     private var ipAssignedAt = 0L
 
     private val poll = object : Runnable {
@@ -120,7 +117,7 @@ object VpnFastConnect {
         ordered.forEach { attempted.add(it.ip) }
         VpnLog.add(
             "START",
-            "빠른 연결 시작 · 후보 " + ordered.size + "곳 · 서버당 최대 2분(IP 할당 뒤에도 계속 기다림) · " +
+            "빠른 연결 시작 · 후보 " + ordered.size + "곳 · 시간 제한 없이 엔진 응답을 기다림 · " +
                 "UDP/다른 포트 후보를 번갈아 시도"
         )
         attemptNext()
@@ -134,7 +131,6 @@ object VpnFastConnect {
         candidates = emptyList()
         index = 0
         attemptServer = null
-        authSeenAt = 0L
         ipAssignedAt = 0L
         main.removeCallbacksAndMessages(null)
         listener = null
@@ -172,8 +168,6 @@ object VpnFastConnect {
         )
 
         attemptServer = server
-        startedAt = System.currentTimeMillis()
-        authSeenAt = 0L
         ipAssignedAt = 0L
 
         val problem = VpnTunnel.connect(context, server)
@@ -189,36 +183,33 @@ object VpnFastConnect {
     /**
      * 시도 중인 서버의 상태를 봅니다.
      *
-     * 붙으면 성공으로 끝내고, 끊기면 기다리지 않고 다음 서버로 넘어갑니다.
-     * v1.0.9 부터는 `ASSIGN_IP` 뒤에 조기 포기하지 않고 남은 2분 타이머가 끝날 때까지 기다립니다.
+     * 붙으면 성공으로 끝내고, 엔진이 끊김·실패를 알리면 기다리지 않고 다음 서버로 넘어갑니다.
+     * v1.0.11 부터는 시간이 지났다고 끊지 않고, 엔진이 `CONNECTED` 또는 `DISCONNECTED`·`ERROR`·`OFF`
+     * 를 알릴 때까지 그대로 기다립니다.
      * 인증 단계에서 닫힌 서버(재시도 없음)는 차단 후보로 기록하고 곧바로 다음 서버로 넘어갑니다.
      */
     private fun pollAttempt() {
         if (!running) return
         val context = appContext ?: return
         val server = attemptServer ?: return
-        val now = System.currentTimeMillis()
         val phase = VpnTunnel.phase(context)
 
-        // 엔진이 TLS·인증 단계에 들어간 것을 본 순간을 기억합니다(AUTH).
-        if ((phase == VpnPhase.CONNECTING || phase == VpnPhase.RECONNECTING) && authSeenAt == 0L) {
-            authSeenAt = now
-        }
         // 기기의 tun 이 열린 순간을 ASSIGN_IP 로 봅니다. 이때부터는 거의 연결된 것으로 보고
-        // 남은 전체 타이머(2분)가 끝날 때까지 연결 완료를 계속 기다립니다.
+        // 엔진이 연결 완료를 알릴 때까지 계속 기다립니다.
         if (ipAssignedAt == 0L && VpnTunnel.hostVpnUp(context) == true) {
-            ipAssignedAt = now
-            VpnLog.add("ASSIGN_IP", "IP 할당 확인 · 최대 2분까지 연결 완료를 기다립니다 · " + server.ip)
+            ipAssignedAt = System.currentTimeMillis()
+            VpnLog.add("ASSIGN_IP", "IP 할당 확인 · 엔진이 연결 완료를 알릴 때까지 기다립니다 · " + server.ip)
         }
 
         val connected = phase == VpnPhase.CONNECTED
         val dropped = phase == VpnPhase.ERROR || phase == VpnPhase.OFF || phase == VpnPhase.DISCONNECTED
-        when (VpnAttemptPolicy.decide(now, startedAt, authSeenAt, ipAssignedAt, connected, dropped)) {
+        when (VpnAttemptPolicy.decide(ipAssignedAt, connected, dropped)) {
             VpnAttemptPolicy.Decision.CONNECTED -> {
                 main.removeCallbacks(poll)
                 running = false
                 attemptServer = null
                 statusText = null
+                val now = System.currentTimeMillis()
                 VpnLog.add(
                     "CONNECTED",
                     "연결 성공 · " + server.country.ifBlank { "?" } + " · " + server.ip +
@@ -252,18 +243,6 @@ object VpnFastConnect {
                 closeThenNext()
             }
 
-            VpnAttemptPolicy.Decision.TIMEOUT -> {
-                main.removeCallbacks(poll)
-                VpnLog.add(
-                    "FAIL",
-                    "2분 안에 연결되지 않았습니다" +
-                        (if (ipAssignedAt > 0L) "(IP 할당 뒤에도 계속 기다렸습니다)" else "") +
-                        " · " + server.ip
-                )
-                VpnBlacklist.remember(context, server.ip)
-                closeThenNext()
-            }
-
             VpnAttemptPolicy.Decision.WAIT -> {
                 main.postDelayed(poll, POLL_MS)
             }
@@ -288,16 +267,21 @@ object VpnFastConnect {
     }
 
     /**
-     * 후보를 다 썼습니다. 방금 목록이 **저장해 둔 것(캐시)** 이었다면 그 서버들이 모두 실패한
-     * 것이므로, 새 목록을 즉시 받아 한 번 더 시도합니다(사용자 요구).
+     * 후보를 다 썼습니다.
+     *
+     * 화면이 넘긴 목록이 **저장해 둔 것(캐시)** 이었다면(최신 목록을 받지 못해 폴백한 경우)
+     * 새 목록을 한 번 더 받아 시도합니다. 이미 최신 목록으로 시도했거나, 새 목록에도 새 서버가
+     * 없으면 실패로 끝냅니다.
      */
     private fun retryWithFreshListOrFail() {
         val context = appContext ?: run { finishWithFailure("VPN 을 시작할 수 없어요"); return }
         if (!refreshed) {
             refreshed = true
             running = false
-            VpnLog.add("CACHE", "저장된 목록의 서버가 모두 실패 → 새 목록을 즉시 받아 다시 시도합니다")
-            VpnGate.fetchFresh(context) { servers, problem ->
+            VpnGate.fetchFresh(
+                context,
+                "저장된 목록의 서버가 모두 실패 → 최신 목록을 다시 받아 시도합니다"
+            ) { servers, problem ->
                 if (!running && listener == null) return@fetchFresh
                 val pool = VpnGate.fastConnectOrder(VpnAutoSwitch.candidates(servers.orEmpty()))
                     .filter { it.ip !in attempted }
