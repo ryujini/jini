@@ -62,6 +62,10 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui-tooling-preview")
 
+    // WebView 트래픽을 로컬 프록시(SNI 우회)로 보내는 지니브라우저 설정을 지우기 위한 ProxyController.
+    // (v1.0.12: 남아 있는 프록시 설정 때문에 내장 뷰어가 ERR_PROXY_CONNECTION_FAILED 로 막히던 문제)
+    implementation("androidx.webkit:webkit:1.12.1")
+
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("org.jsoup:jsoup:1.18.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.0")

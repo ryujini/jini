@@ -201,6 +201,12 @@ class MainActivity : Activity() {
     private var sniProxy: SniBypassProxy? = null
     private var proxyActive = false
 
+    /**
+     * v1.0.12: WebView 프록시 설정을 걸어 달라고 요청해 둔 상태.
+     * 설정은 비동기로 걸리기 때문에, 화면에 돌아올 때 무의미하게 또 거는 일을 막으려고 따로 기억합니다.
+     */
+    private var proxyRequested = false
+
     /** v2.0.0 → v2.1.0: 링크를 꾹 눌렀을 때 뜨는 플로팅 미리보기(Peek). */
     private var peekPanel: View? = null
     private var peekWeb: WebView? = null
@@ -705,6 +711,9 @@ class MainActivity : Activity() {
         if (sleepRemainingMs() <= 0) stopBackgroundPlayService()
         // v2.3.1 (요구사항 5): VPN 이 켜져 있으면 화면에 있는 동안 서버를 다시 따져 봅니다.
         if (VpnTunnel.isOn(this) && NetGate.allowed(this)) startVpnWatch()
+        // v1.0.12: 지니스크랩 같은 다른 프로그램이 프록시 설정을 지워 갔을 수 있습니다.
+        // 우회를 켜 두었는데 설정이 빠져 있으면 다시 겁니다(켜 둔 상태를 유지).
+        if (sniBypassOn && !proxyRequested && !isFinishing) applySniBypass(true, false)
     }
 
     override fun onDestroy() {
@@ -748,7 +757,7 @@ class MainActivity : Activity() {
         } catch (t: Throwable) {
         }
         try {
-            sniProxy?.stop()
+            clearSniBypassSilently()
         } catch (t: Throwable) {
         }
         sniProxy = null
@@ -7608,6 +7617,7 @@ class MainActivity : Activity() {
         val executor = Executor { task -> handler.post(task) }
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             proxyActive = false
+            proxyRequested = false
             if (announce && enable) toast("이 기기의 WebView 는 우회 연결을 지원하지 않아요")
             return
         }
@@ -7616,6 +7626,7 @@ class MainActivity : Activity() {
             val listenPort = proxy.start()
             if (listenPort <= 0) {
                 proxyActive = false
+                proxyRequested = false
                 if (announce) toast("우회 연결을 시작하지 못했어요")
                 return
             }
@@ -7625,15 +7636,18 @@ class MainActivity : Activity() {
                 .addBypassRule("127.0.0.1")
                 .build()
             try {
+                proxyRequested = true
                 ProxyController.getInstance().setProxyOverride(config, executor) {
                     proxyActive = true
                     if (announce && !isFinishing && !isDestroyed) toast("우회 연결을 켰어요")
                 }
             } catch (t: Throwable) {
                 proxyActive = false
+                proxyRequested = false
                 if (announce) toast("우회 연결을 켜지 못했어요")
             }
         } else {
+            proxyRequested = false
             try {
                 ProxyController.getInstance().clearProxyOverride(executor) {
                     proxyActive = false
@@ -7646,6 +7660,32 @@ class MainActivity : Activity() {
             } catch (t: Throwable) {
             }
             if (announce && !isFinishing && !isDestroyed) toast("우회 연결을 껐어요")
+        }
+    }
+
+    /**
+     * v1.0.12: SNI 우회를 확실히 정리합니다(화면을 떠날 때).
+     *
+     * `clearProxyOverride` 는 **앱 전체 WebView** 의 프록시 설정을 바꿉니다. 이걸 빠뜨리고
+     * 프록시 소켓만 닫으면, 설정이 그대로 남아 다른 프로그램(지니스크랩)의 WebView 가
+     * 죽은 127.0.0.1 프록시로 연결을 시도하다 `net::ERR_PROXY_CONNECTION_FAILED` 가 됩니다.
+     * 그래서 소켓을 닫기 전에 설정부터 확실히 지웁니다.
+     */
+    private fun clearSniBypassSilently() {
+        proxyRequested = false
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
+            try {
+                // 화면이 사라지는 중이라 handler 대신 바로 실행되는 executor 를 씁니다.
+                ProxyController.getInstance().clearProxyOverride(Executor { task -> task.run() }) {
+                    proxyActive = false
+                }
+            } catch (t: Throwable) {
+            }
+        }
+        proxyActive = false
+        try {
+            sniProxy?.stop()
+        } catch (t: Throwable) {
         }
     }
 

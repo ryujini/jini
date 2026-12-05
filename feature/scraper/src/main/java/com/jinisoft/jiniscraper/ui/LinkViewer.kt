@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
 import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -51,6 +53,7 @@ import com.jinisoft.jiniscraper.data.ExternalNetwork
 import com.jinisoft.jiniscraper.net.OkHttpStaticSource
 import com.jinisoft.jiniscraper.ui.theme.JiniColors
 import com.jinisoft.jiniscraper.web.Downloads
+import com.jinisoft.jiniscraper.web.WebProxyReset
 
 /**
  * 결과의 링크를 앱 안에서 바로 보여 주는 화면(내장 WebView).
@@ -85,7 +88,29 @@ private fun LinkViewerBody(url: String, onClose: () -> Unit) {
     var title by remember { mutableStateOf(url) }
     var progress by remember { mutableStateOf(0) }
     var canGoBack by remember { mutableStateOf(false) }
+    // v1.0.12: 페이지를 열지 못했을 때(프록시·연결 실패 등) 그 원인을 화면에 보여 줍니다.
+    var errorMessage by remember { mutableStateOf<String?>(null) }
     val networkAllowed by ExternalNetwork.allowed.collectAsState()
+
+    /** 웹 주소는 WebView 가 열고, intent:// 같은 바깥 앱 주소만 밖으로 넘깁니다. */
+    val openOutside: (String) -> Boolean = { target ->
+        val ok = runCatching {
+            val intent = if (target.startsWith("intent:", ignoreCase = true)) {
+                Intent.parseUri(target, Intent.URI_INTENT_SCHEME).apply {
+                    addCategory(Intent.CATEGORY_BROWSABLE)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            } else {
+                Intent(Intent.ACTION_VIEW, Uri.parse(target)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            }
+            context.startActivity(intent)
+        }.isSuccess
+        if (!ok) Toast.makeText(context, "이 링크를 열 수 있는 앱이 없습니다", Toast.LENGTH_SHORT).show()
+        // 어떤 경우든 WebView 에는 넘기지 않습니다(ERR_UNKNOWN_URL_SCHEME 방지).
+        true
+    }
 
     val goBack: () -> Unit = {
         val view = webView
@@ -104,7 +129,8 @@ private fun LinkViewerBody(url: String, onClose: () -> Unit) {
         if (!networkAllowed) {
             view.stopLoading()
         } else if (view.url.isNullOrBlank()) {
-            view.loadUrl(url)
+            // 남아 있는 프록시 설정(지니브라우저 SNI 우회)을 먼저 지우고 불러옵니다.
+            WebProxyReset.clearThen { view.loadUrl(url) }
         }
     }
 
@@ -171,6 +197,36 @@ private fun LinkViewerBody(url: String, onClose: () -> Unit) {
             )
         }
 
+        // v1.0.12: 열지 못한 이유(예: 연결 실패 코드)를 숨기지 않고 보여 줍니다.
+        errorMessage?.let { message ->
+            Surface(color = JiniColors.SurfaceHigh) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JiniColors.Amber,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = {
+                            errorMessage = null
+                            webView?.let { view ->
+                                WebProxyReset.clearThen { view.loadUrl(url) }
+                            }
+                        },
+                    ) {
+                        Text("다시 시도")
+                    }
+                }
+            }
+        }
+
         if (!networkAllowed) {
             Column(
                 modifier = Modifier
@@ -219,6 +275,7 @@ private fun LinkViewerBody(url: String, onClose: () -> Unit) {
                         webViewClient = object : WebViewClient() {
                             override fun onPageStarted(view: WebView?, pageUrl: String?, favicon: android.graphics.Bitmap?) {
                                 progress = 10
+                                errorMessage = null
                                 // 주소창 제목은 지금 열려는 링크로 바로 바꿔, 이전 페이지 제목이 남지 않게 합니다.
                                 title = pageUrl.orEmpty().ifBlank { url }
                                 canGoBack = false
@@ -228,6 +285,34 @@ private fun LinkViewerBody(url: String, onClose: () -> Unit) {
                                 progress = 100
                                 title = view?.title.orEmpty().ifBlank { pageUrl.orEmpty() }.ifBlank { url }
                                 canGoBack = view?.canGoBack() == true
+                            }
+
+                            // v1.0.12: http/https 가 아닌 주소(intent://·market:// 등)는 바깥 앱으로 넘깁니다.
+                            // 그대로 WebView 에 넘기면 ERR_UNKNOWN_URL_SCHEME 로 페이지가 엉뚱한 오류를 보입니다.
+                            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                val target = request?.url?.toString().orEmpty()
+                                if (target.isBlank() || isWebAddress(target)) return false
+                                return openOutside(target)
+                            }
+
+                            @Deprecated("Deprecated in Java")
+                            override fun shouldOverrideUrlLoading(view: WebView?, targetUrl: String?): Boolean {
+                                val target = targetUrl.orEmpty()
+                                if (target.isBlank() || isWebAddress(target)) return false
+                                return openOutside(target)
+                            }
+
+                            // v1.0.12: 메인 화면 로딩이 실패하면 원인 코드를 화면에 남깁니다.
+                            // (프록시 설정이 남아 ERR_PROXY_CONNECTION_FAILED 가 나던 문제의 재발을 눈으로 확인하려는 것)
+                            override fun onReceivedError(
+                                view: WebView?,
+                                request: WebResourceRequest?,
+                                error: WebResourceError?,
+                            ) {
+                                if (request?.isForMainFrame != true) return
+                                progress = 100
+                                val code = error?.errorCode ?: 0
+                                errorMessage = "페이지를 열지 못했습니다 (${describeError(code)}, 코드 $code)"
                             }
                         }
                         setDownloadListener { downloadUrl, _, contentDisposition, mimeType, _ ->
@@ -244,7 +329,10 @@ private fun LinkViewerBody(url: String, onClose: () -> Unit) {
                             ).show()
                         }
                         webView = this
-                        if (ExternalNetwork.isAllowed()) loadUrl(url)
+                        if (ExternalNetwork.isAllowed()) {
+                            // 다른 프로그램(지니브라우저)이 걸어 둔 WebView 프록시를 먼저 지우고 불러옵니다.
+                            WebProxyReset.clearThen { loadUrl(url) }
+                        }
                     }
                 },
             )
@@ -285,4 +373,35 @@ private fun LinkViewerBody(url: String, onClose: () -> Unit) {
             }
         }
     }
+}
+
+/** WebView 가 스스로 열어야 하는 주소인지(http/https 및 내부 주소). */
+private fun isWebAddress(target: String): Boolean {
+    val scheme = target.substringBefore(':', "").trim().lowercase()
+    return scheme in setOf("http", "https", "about", "data", "file", "javascript", "blob")
+}
+
+/** WebView 오류 코드를 사람이 읽을 수 있는 짧은 설명으로 바꿉니다(v1.0.12). */
+internal fun describeError(code: Int): String = when (code) {
+    WebViewClient.ERROR_UNKNOWN -> "알 수 없는 오류"
+    WebViewClient.ERROR_HOST_LOOKUP -> "주소를 찾지 못함"
+    WebViewClient.ERROR_CONNECT -> "서버에 연결하지 못함"
+    WebViewClient.ERROR_TIMEOUT -> "시간 초과"
+    WebViewClient.ERROR_IO -> "연결이 끊김"
+    WebViewClient.ERROR_REDIRECT_LOOP -> "주소가 계속 되돌아감"
+    WebViewClient.ERROR_UNSUPPORTED_SCHEME -> "지원하지 않는 주소 형식"
+    WebViewClient.ERROR_BAD_URL -> "주소 형식이 잘못됨"
+    WebViewClient.ERROR_FILE_NOT_FOUND -> "파일을 찾지 못함"
+    WebViewClient.ERROR_FAILED_SSL_HANDSHAKE -> "보안 연결 실패"
+    WebViewClient.ERROR_AUTHENTICATION -> "인증 실패"
+    WebViewClient.ERROR_PROXY_AUTHENTICATION -> "프록시 인증 실패"
+    WebViewClient.ERROR_TOO_MANY_REQUESTS -> "요청이 너무 많음"
+    WebViewClient.ERROR_UNSAFE_RESOURCE -> "안전하지 않은 리소스"
+    -130, -131 -> "프록시 연결 실패" // net::ERR_PROXY_CONNECTION_FAILED 계열
+    -106 -> "인터넷에 연결되어 있지 않음"
+    -105 -> "주소를 찾지 못함"
+    -102 -> "서버가 연결을 거부함"
+    -100, -101 -> "연결이 끊김"
+    -118 -> "연결 시간 초과"
+    else -> "연결 실패"
 }

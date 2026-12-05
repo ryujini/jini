@@ -1,11 +1,14 @@
 package com.jinisoft.jini
 
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -45,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.jinisoft.jini.core.common.JiniResourceSpec
 import com.jinisoft.jini.core.crashlog.JiniCrashLogging
 import com.jinisoft.jini.core.resources.JiniResources
@@ -100,6 +104,23 @@ private fun SettingsScreen(
     var updateBusy by remember { mutableStateOf(false) }
     var pendingRelease by remember { mutableStateOf<com.jinisoft.jini.core.network.JiniRelease?>(null) }
     var quickSwitchOn by remember { mutableStateOf(JiniQuickSwitch.isEnabled(context)) }
+    // v1.0.12: 내려받기 진행 상태는 JiniUpdates 가 들고 있습니다.
+    // 화면을 나갔다 들어와도 그대로 보이고, 다운로드는 화면과 함께 취소되지 않습니다.
+    val downloadState by JiniUpdates.state.collectAsState()
+
+    // v1.0.12: 완료 알림(상단 알림창)을 띄우려면 안드로이드 13부터는 권한이 필요합니다.
+    val notificationPermission = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* 거절해도 다운로드와 앱 안의 '설치하기' 버튼은 그대로 동작합니다. */ }
+
+    fun ensureNotificationPermission() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            android.Manifest.permission.POST_NOTIFICATIONS
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!granted) notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -257,7 +278,6 @@ private fun SettingsScreen(
                             if (updateBusy) return@JiniSettingRow
                             updateBusy = true
                             updateMessage = null
-                            pendingRelease = null
                             scope.launch {
                                 val result = JiniUpdates.check()
                                 updateBusy = false
@@ -275,21 +295,53 @@ private fun SettingsScreen(
                         }
                     )
                     val release = pendingRelease
-                    if (release != null) {
+                    val download = downloadState
+                    val downloading = download as? JiniUpdates.DownloadState.Downloading
+                    if (release != null && !(download is JiniUpdates.DownloadState.Ready && download.version == release.version)) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outline)
                         JiniSettingRow(
-                            title = "v${release.version} 내려받아 설치",
-                            subtitle = "설치 화면에서 마지막 [설치]는 직접 눌러 주세요",
-                            value = "받기",
+                            title = if (downloading != null) "v${release.version} 내려받는 중" else "v${release.version} 내려받아 설치",
+                            subtitle = when {
+                                downloading != null -> downloading.label
+                                download is JiniUpdates.DownloadState.Ready && download.version == release.version ->
+                                    "다 받았습니다. 아래 '설치하기'를 눌러 설치하세요"
+                                download is JiniUpdates.DownloadState.Failed && download.version == release.version ->
+                                    "실패: ${download.message} — 다시 눌러 재시도합니다"
+                                else -> "받는 동안 다른 화면으로 나가도 계속 받습니다"
+                            },
+                            value = if (downloading != null) "받는 중" else "받기",
+                            // 받는 중에는 버튼을 잠급니다(두 번 눌러 같은 파일에 동시에 쓰던 문제 방지).
+                            enabled = downloading == null,
                             onClick = {
-                                scope.launch {
-                                    val result = JiniUpdates.downloadAndInstall(context, release)
-                                    result.onSuccess { file ->
-                                        Toast.makeText(context, "내려받았습니다. 설치 화면을 엽니다", Toast.LENGTH_SHORT).show()
-                                        JiniUpdates.install(context, file)
-                                    }.onFailure { t ->
-                                        Toast.makeText(context, "내려받기 실패: ${t.message}", Toast.LENGTH_LONG).show()
-                                    }
+                                if (downloading != null) return@JiniSettingRow
+                                if (download is JiniUpdates.DownloadState.Failed && download.version == release.version) {
+                                    JiniUpdates.resetFailed()
+                                }
+                                ensureNotificationPermission()
+                                JiniUpdates.startDownload(context, release)
+                            }
+                        )
+                        if (downloading != null) {
+                            Column(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
+                                LinearProgressIndicator(
+                                    progress = { downloading.percent / 100f },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+                    // v1.0.12: 다 받은 파일이 있으면 버전 확인을 다시 하지 않아도 언제든 설치할 수 있습니다.
+                    if (download is JiniUpdates.DownloadState.Ready) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                        JiniSettingRow(
+                            title = "v${download.version} 설치하기",
+                            subtitle = "눌러서 설치 화면을 엽니다 (상단 알림창에서도 설치할 수 있습니다)",
+                            value = "설치",
+                            onClick = {
+                                if (JiniUpdates.installReady(context)) {
+                                    JiniUpdateNotifier.clear(context)
+                                } else {
+                                    Toast.makeText(context, "받아 둔 파일이 없습니다. 다시 받아 주세요", Toast.LENGTH_SHORT).show()
                                 }
                             }
                         )

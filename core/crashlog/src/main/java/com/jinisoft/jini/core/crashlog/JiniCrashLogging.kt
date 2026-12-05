@@ -23,18 +23,28 @@ object JiniCrashLogging {
     private var appVersion: String = ""
 
     @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
     var enabled: Boolean = true
 
     /** filesDir/logs 아래에 기록을 남기도록 준비합니다. 여러 번 불러도 안전합니다. */
     fun init(context: Context, versionName: String, versionCode: Int, extra: String = "") {
         if (store != null) return
+        appContext = context.applicationContext
         val dir = File(context.filesDir, "logs")
         store = CrashLogStore(dir)
         appVersion = "$versionName ($versionCode)"
         deviceInfo = describeDevice(context) + if (extra.isNotBlank()) " / $extra" else ""
+        // v1.0.12: 지난번에 못 올린 오류(또는 그때 앱이 죽어 올리지 못한 크래시)를
+        // 백그라운드에서 GitHub Issue 로 올립니다. 토큰이 없으면 아무 것도 하지 않습니다.
+        JiniCrashUploads.uploadPendingAsync(context.applicationContext)
     }
 
     fun store(): CrashLogStore? = store
+
+    /** 앱 컨텍스트(크래시를 곧바로 올릴 때 씁니다). */
+    fun context(): Context? = appContext
 
     fun logDir(context: Context): File = File(context.filesDir, "logs")
 

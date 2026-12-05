@@ -17,6 +17,11 @@ class JiniUncaughtHandler(
         val file = runCatching { JiniCrashLogging.recordFatal(module, throwable) }.getOrNull()
         if (file != null) {
             Log.e(TAG, "오류를 기록했습니다: ${file.name}", throwable)
+            // v1.0.12: 이 크래시를 GitHub Issue 로 곧바로 올려 봅니다(최대 2.5초).
+            // 못 올리면 파일이 남아 다음 실행 때 다시 시도됩니다.
+            runCatching {
+                JiniCrashLogging.context()?.let { context -> JiniCrashUploads.uploadFatalNow(context) }
+            }
         } else {
             Log.e(TAG, "오류 기록에 실패했습니다", throwable)
         }

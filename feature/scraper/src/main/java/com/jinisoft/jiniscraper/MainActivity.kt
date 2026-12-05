@@ -69,6 +69,7 @@ import com.jinisoft.jiniscraper.update.InstallOutcome
 import com.jinisoft.jiniscraper.update.UpdateBus
 import com.jinisoft.jiniscraper.update.UpdateManager
 import com.jinisoft.jiniscraper.update.UpdateService
+import com.jinisoft.jiniscraper.web.WebProxyReset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -92,6 +93,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         ScraperBootstrap.install(applicationContext)
+        // v1.0.12: 지니브라우저가 남겨 둔 WebView 프록시 설정(SNI 우회)을 지웁니다.
+        // 그대로 두면 이 화면의 WebView 가 죽은 프록시오로 붙으려다 ERR_PROXY_CONNECTION_FAILED 가 납니다.
+        WebProxyReset.clearThen { }
 
         setContent {
             val context = LocalContext.current
