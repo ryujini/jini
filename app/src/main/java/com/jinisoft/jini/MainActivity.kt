@@ -271,7 +271,7 @@ private fun Header(onOpenSettings: () -> Unit) {
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "일곱 가지 지니 프로그램, 한 곳에서",
+                text = "여덟 가지 지니 프로그램, 한 곳에서",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
