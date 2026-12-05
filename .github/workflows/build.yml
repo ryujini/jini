@@ -6,6 +6,9 @@ on:
     tags: [ 'v*' ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
@@ -37,8 +40,59 @@ jobs:
       - name: lint
         run: ./gradlew --no-daemon --stacktrace lintDebug
 
+      # 공용 서명키(jini-apps-release.p12, alias jini-release)를 시크릿에서 임시 파일로 풉니다.
+      # 키 파일·패스워드는 저장소에 두지 않고, 로그에도 값이 찍히지 않습니다.
+      - name: 릴리스 서명키 준비
+        env:
+          SIGNING_KEYSTORE_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          set -e
+          if [ -z "$SIGNING_KEYSTORE_B64" ]; then
+            if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+              echo "::error::SIGNING_KEYSTORE_B64 시크릿이 없어 공용 서명키로 서명할 수 없습니다. 릴리스(tag) 빌드를 중단합니다."
+              exit 1
+            fi
+            echo "::warning::SIGNING_KEYSTORE_B64 시크릿이 없어 이 빌드는 debug 키로 서명합니다(업데이트 설치 불가)."
+            exit 0
+          fi
+          KEYFILE="$RUNNER_TEMP/jini-apps-release.p12"
+          printf '%s' "$SIGNING_KEYSTORE_B64" | base64 -d > "$KEYFILE"
+          test -s "$KEYFILE"
+          echo "SIGNING_KEY_FILE=$KEYFILE" >> "$GITHUB_ENV"
+          echo "서명키 파일 준비 완료 ($(wc -c < "$KEYFILE") bytes)"
+
       - name: 릴리스 APK 빌드
+        env:
+          SIGNING_ALIAS: ${{ secrets.SIGNING_ALIAS }}
+          SIGNING_STORE_PASS: ${{ secrets.SIGNING_STORE_PASS }}
+          SIGNING_KEY_PASS: ${{ secrets.SIGNING_KEY_PASS }}
+          # 설정의 키 칸이 비어 있을 때 앱이 쓰는 기본 제미나이 키(공개 저장소에 원문을 적지 않습니다).
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         run: ./gradlew --no-daemon --stacktrace assembleRelease
+
+      # 서명이 공용 키(jini-release)로 들어갔는지 확인합니다. 인증서 지문만 찍고 키 값은 찍지 않습니다.
+      - name: APK 서명 확인
+        run: |
+          set -e
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "APK: $APK"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -1)
+          "$APKSIGNER" verify --print-certs "$APK" > "$RUNNER_TEMP/certs.txt" 2>&1 || true
+          grep -E "Signer #1 certificate (DN|SHA-256)" "$RUNNER_TEMP/certs.txt" || true
+          if grep -qi "4e:f6:94:47:31:49:b3:86" "$RUNNER_TEMP/certs.txt"; then
+            echo "SIGNING: 공용 서명키(jini-release) 확인 OK"
+          else
+            echo "::warning::SIGNING: 공용 서명키가 아닙니다(debug 키로 서명됨). 업데이트 설치가 되지 않습니다."
+          fi
+          # 내장 제미나이 키가 빌드에 들어갔는지 여부만 확인합니다(키 원문은 찍지 않음).
+          BUILD_CONFIG=$(find . -path '*feature/memo/build/generated*' -name BuildConfig.java | head -1)
+          if [ -n "$BUILD_CONFIG" ]; then
+            if grep -q 'GEMINI_API_KEY = ""' "$BUILD_CONFIG"; then
+              echo "GEMINI_PRESENT: False — GEMINI_API_KEY 시크릿이 없어 내장 키가 비어 있습니다."
+            else
+              echo "GEMINI_PRESENT: True"
+            fi
+          fi
 
       - name: 결과 올리기
         uses: actions/upload-artifact@v4
@@ -46,3 +100,23 @@ jobs:
           name: jini-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      # v* 태그를 푸시하면 그 태그의 GitHub Release에 APK를 자동으로 올립니다.
+      - name: 릴리스 APK 이름 정리
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          set -e
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          cp "$APK" "jini-${GITHUB_REF_NAME}.apk"
+          ls -l "jini-${GITHUB_REF_NAME}.apk"
+
+      - name: GitHub Release 업로드
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: jini-${{ github.ref_name }}.apk
+          name: 지니 ${{ github.ref_name }}
+          body: |
+            지니 통합 앱 ${{ github.ref_name }} 릴리스입니다.
+            APK는 공용 서명키(jini-release)로 서명되어 기존 지니 앱 위에 바로 설치·업데이트됩니다.
+          fail_on_unmatched_files: true
