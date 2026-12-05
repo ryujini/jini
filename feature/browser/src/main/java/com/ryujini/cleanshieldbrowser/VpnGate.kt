@@ -29,6 +29,12 @@ object VpnGate {
 
     const val API = "https://www.vpngate.net/api/iphone/"
 
+    /**
+     * v1.0.7: 받아 둔 서버 목록을 기기에 저장해 두고 다시 쓰는 기간 — **7일**.
+     * 이 기간이 지나면 [fetch] 가 자동으로 새 목록을 받습니다.
+     */
+    const val CACHE_MAX_AGE_MS = 7L * 24L * 60L * 60L * 1000L
+
     /** 이보다 느리면 다른 서버로 바꿉니다. */
     const val SLOW_PING_MS = 220
 
@@ -45,6 +51,16 @@ object VpnGate {
         .connectTimeout(12, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS)
         .build()
+
+    /**
+     * v1.0.7: 방금 [fetch] 가 돌려준 목록이 기기에 저장해 둔 것(캐시)이었는지.
+     * [VpnFastConnect] 가 캐시 서버만 모두 실패했을 때 즉시 새로 받을지 정하는 데 씁니다.
+     */
+    @Volatile
+    private var lastFromCache = false
+
+    /** 방금 준 목록의 출처가 캐시였는지. */
+    fun lastListWasCache(): Boolean = lastFromCache
 
     /** 서버 한 대. */
     data class Server(
@@ -240,22 +256,90 @@ object VpnGate {
         return nowPing - newPing >= PING_GAIN_MS
     }
 
-    /** 목록을 받아 옵니다. 실패하면 null. (인터넷이 꺼져 있으면 아예 부르지 않습니다.) */
+    /**
+     * 서버 목록을 돌려줍니다. 실패하면 null. (인터넷이 꺼져 있으면 아예 부르지 않습니다.)
+     *
+     * v1.0.7 — **기기에 저장해 둔 목록을 먼저 씁니다.**
+     * 1. 저장해 둔 목록이 있고 받은 지 7일이 안 됐으면 그대로 돌려줍니다(바깥 요청 없음).
+     * 2. 없거나 7일이 지났으면 새로 받아 저장합니다. 새로 받지 못하면(인터넷 문제 등)
+     *    저장해 둔 목록이 있으면 그 목록으로 이어 갑니다(없으면 실패).
+     */
     fun fetch(context: Context, onDone: (List<Server>?, String?) -> Unit) {
         if (!NetGate.allowed(context)) {
             onDone(null, NetGate.offMessage())
             return
         }
+        val cached = VpnServerCache.load(context)
+        if (cached != null && !cached.expired()) {
+            lastFromCache = true
+            VpnLog.add(
+                "CACHE",
+                "저장된 서버 목록 " + cached.servers.size + "곳 · " + cached.ageLabel() + " 수신 · 7일 이내라 그대로 씁니다"
+            )
+            onDone(cached.servers, null)
+            return
+        }
+        lastFromCache = false
+        download(context) { servers, problem, raw ->
+            if (servers != null) {
+                VpnServerCache.save(context, raw)
+                VpnLog.add("LIST", "VPNGate 새 목록 " + servers.size + "곳 수신 · 기기에 저장했습니다")
+                onDone(servers, null)
+            } else if (cached != null) {
+                lastFromCache = true
+                VpnLog.add(
+                    "CACHE",
+                    "새 목록을 받지 못해( " + problem + " ) 저장해 둔 " + cached.ageLabel() + " 목록 " +
+                        cached.servers.size + "곳으로 이어 갑니다"
+                )
+                onDone(cached.servers, null)
+            } else {
+                VpnLog.add("LIST", "목록을 받지 못했습니다 · " + problem)
+                onDone(null, problem)
+            }
+        }
+    }
+
+    /**
+     * v1.0.7: 저장해 둔 목록을 **버리고** 새로 받습니다.
+     * 저장된 서버가 모두 연결에 실패했을 때([VpnFastConnect]) 바로 부릅니다.
+     */
+    fun fetchFresh(context: Context, onDone: (List<Server>?, String?) -> Unit) {
+        if (!NetGate.allowed(context)) {
+            onDone(null, NetGate.offMessage())
+            return
+        }
+        lastFromCache = false
+        VpnServerCache.clear(context)
+        VpnLog.add("LIST", "저장된 목록의 서버가 모두 실패해 새 목록을 즉시 받습니다")
+        download(context) { servers, problem, raw ->
+            if (servers != null) {
+                VpnServerCache.save(context, raw)
+                VpnLog.add("LIST", "VPNGate 새 목록 " + servers.size + "곳 수신 · 기기에 저장했습니다")
+                onDone(servers, null)
+            } else {
+                VpnLog.add("LIST", "새 목록도 받지 못했습니다 · " + problem)
+                onDone(null, problem)
+            }
+        }
+    }
+
+    /** 바깥에서 CSV 를 받아 옵니다(캐시를 거치지 않는 실제 요청). */
+    private fun download(
+        context: Context,
+        onDone: (List<Server>?, String?, String) -> Unit
+    ) {
         Thread {
             var list: List<Server>? = null
             var problem: String? = null
+            var raw = ""
             try {
                 val request = Request.Builder()
                     .url(API)
-                    .header("User-Agent", "JiniBrowser/2.3.3")
+                    .header("User-Agent", "JiniBrowser/1.0.7")
                     .build()
                 client.newCall(request).execute().use { response ->
-                    val raw = response.body?.string() ?: ""
+                    raw = response.body?.string() ?: ""
                     if (!response.isSuccessful) {
                         problem = "VPNGate 목록을 받지 못했어요 (오류 " + response.code + ")"
                     } else {
@@ -268,7 +352,8 @@ object VpnGate {
             }
             val result = list
             val fail = problem
-            android.os.Handler(android.os.Looper.getMainLooper()).post { onDone(result, fail) }
+            val body = raw
+            android.os.Handler(android.os.Looper.getMainLooper()).post { onDone(result, fail, body) }
         }.start()
     }
 

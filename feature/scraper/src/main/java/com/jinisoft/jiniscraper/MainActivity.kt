@@ -122,20 +122,26 @@ class MainActivity : ComponentActivity() {
                 var count by rememberSaveable {
                     mutableStateOf(state.request?.maxItems?.toString() ?: memory.count)
                 }
-                var filter by rememberSaveable { mutableStateOf(memory.filter) }
-                // 조회 필터 칩(OR) — 기기 안 설정에 함께 남겨 다음에 열었을 때 그대로 보여 줍니다.
-                var chips by remember { mutableStateOf(memory.chips) }
+                var filterChipsText by rememberSaveable {
+                    // v1.0.7: 결과 필터를 칩 목록으로 기억합니다. 예전(한 줄 필터) 값도 칩 하나로 살려 둡니다.
+                    mutableStateOf(
+                        memory.chips.joinToString("\n").ifBlank { memory.filter },
+                    )
+                }
+                val filterChips = remember(filterChipsText) {
+                    filterChipsText.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+                }
                 // 조회 대상 — 구글 / 네이버 / 1피처(마지막에 고른 것을 기억합니다).
                 var source by rememberSaveable { mutableStateOf(ScraperSource.byName(memory.source)) }
 
-                LaunchedEffect(address, keyword, count, filter, chips, source) {
+                LaunchedEffect(address, keyword, count, filterChipsText, source) {
                     store.setLastQuery(
                         QueryMemory(
                             address = address,
                             keyword = keyword,
                             count = count,
-                            filter = filter,
-                            chips = chips,
+                            filter = "",
+                            chips = filterChips,
                             source = source.name,
                         ),
                     )
@@ -247,14 +253,12 @@ class MainActivity : ComponentActivity() {
                                         address = address,
                                         keyword = keyword,
                                         count = count,
-                                        filter = filter,
-                                        chips = chips,
+                                        filters = filterChips,
                                         showHeader = false,
                                         onAddressChange = { address = it },
                                         onKeywordChange = { keyword = it },
                                         onCountChange = { count = it },
-                                        onFilterChange = { filter = it },
-                                        onChipsChange = { chips = it },
+                                        onFiltersChange = { filterChipsText = it.joinToString("\n") },
                                         onStart = {
                                             askNotificationPermission()
                                             FichierCenter.start(
@@ -264,7 +268,6 @@ class MainActivity : ComponentActivity() {
                                                     maxItems = count.trim().toIntOrNull()
                                                         ?.takeIf { it > 0 }
                                                         ?.coerceAtMost(FichierRequest.MAX_ITEMS_LIMIT),
-                                                    filters = chips,
                                                 ),
                                             )
                                         },

@@ -107,7 +107,9 @@ data class QueryMemory(
     val keyword: String = "",
     val count: String = "",
     val filter: String = "",
-    /** 조회 조건의 다중 필터 칩(OR) — 줄바꿈으로 이어 저장합니다. */
+    /**
+     * 결과 목록 위의 필터 칩(OR) — 줄바꿈으로 이어 저장합니다. (v1.0.7: 조회 필터 → 결과 필터 칩)
+     */
     val chips: List<String> = emptyList(),
     /** 마지막으로 고른 조회 대상(구글/네이버/1피처). */
     val source: String = "",

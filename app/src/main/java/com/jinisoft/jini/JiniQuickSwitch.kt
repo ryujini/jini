@@ -38,7 +38,7 @@ import kotlin.math.roundToInt
  *   `android.R.id.content` 위에 겹쳐 놓기만 하므로, 따로 권한을 묻지 않습니다.
  * - 끌어서 위아래·좌우 어디로든 옮길 수 있고, 놓으면 가까운 좌우 가장자리에 붙습니다.
  *   위치(비율)는 앱 공용 SharedPreferences 에 남겨 다음에도 같은 자리에 뜹니다.
- * - 톡 누르면 여덟 프로그램 + 통합 홈이 2열 카드로 뜨고, 한 번 더 누르면 그 화면으로
+ * - 톡 누르면 일곱 프로그램 + 통합 홈이 2열 카드로 뜨고, 한 번 더 누르면 그 화면으로
  *   바로 넘어갑니다(`FLAG_ACTIVITY_REORDER_TO_FRONT` 로 이미 열려 있던 화면은 그대로).
  * - 홈·설정·오류 기록 화면과 작은 창(PiP) 상태에서는 뜨지 않습니다.
  *   설정 › 이동 › '앱 빠른 전환 버튼' 으로 끌 수 있습니다(기본 켜짐).
@@ -276,7 +276,7 @@ object JiniQuickSwitch {
         targets.add(
             Target(
                 name = "통합 홈",
-                note = "여덟 프로그램 한눈에 보기",
+                note = "일곱 프로그램 한눈에 보기",
                 iconKey = null,
                 launch = { Intent(activity, MainActivity::class.java) }
             )

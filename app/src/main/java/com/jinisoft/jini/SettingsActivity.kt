@@ -131,7 +131,7 @@ private fun SettingsScreen(
             JiniCard {
                 Column {
                     Text(
-                        "홈과 여덟 프로그램이 같은 바탕·표면·강조 색을 씁니다. " +
+                        "홈과 일곱 프로그램이 같은 바탕·표면·강조 색을 씁니다. " +
                             "예전 각 프로그램의 개별 테마는 지워 버리지 않고 주석으로 막아 두었습니다.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant

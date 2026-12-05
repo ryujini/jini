@@ -33,8 +33,7 @@ class FichierStore(context: Context) {
                     JSONObject()
                         .put("address", request.address)
                         .put("keyword", request.keyword)
-                        .put("maxItems", request.maxItems ?: JSONObject.NULL)
-                        .put("filters", JSONArray(request.filters)),
+                        .put("maxItems", request.maxItems ?: JSONObject.NULL),
                 )
             }
             val items = JSONArray()
@@ -75,18 +74,10 @@ class FichierStore(context: Context) {
         if (phase == FichierPhase.RUNNING || phase == FichierPhase.IDLE) return null
 
         val request = json.optJSONObject("request")?.let {
-            val filters = ArrayList<String>()
-            val filterArray = it.optJSONArray("filters")
-            if (filterArray != null) {
-                for (index in 0 until filterArray.length()) {
-                    filters += filterArray.optString(index)
-                }
-            }
             FichierRequest(
                 address = it.optString("address", FichierRequest.DEFAULT_ADDRESS),
                 keyword = it.optString("keyword", FichierRequest.DEFAULT_KEYWORD),
                 maxItems = if (it.isNull("maxItems")) null else it.optInt("maxItems", 0).takeIf { value -> value > 0 },
-                filters = filters.filter { chip -> chip.isNotBlank() },
             )
         }
         val items = ArrayList<FichierItem>()

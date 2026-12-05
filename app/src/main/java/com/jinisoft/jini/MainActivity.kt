@@ -61,7 +61,7 @@ import com.jinisoft.jini.core.ui.JiniThemeSwitcher
 import com.jinisoft.jini.core.ui.PillTone
 import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 
-/** 통합 홈: 지니 프로그램 여덟 개를 한눈에 보고 바로 엽니다. */
+/** 통합 홈: 지니 프로그램 일곱 개를 한눈에 보고 바로 엽니다. */
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -89,7 +89,7 @@ class MainActivity : ComponentActivity() {
  *
  * 예전에는 세로로 긴 카드를 스크롤해야 여덟 프로그램이 다 보였습니다. 지금은 이름과 한 줄
  * 설명만 담은 **낮은 카드**를 2열(가로가 넓은 태블릿은 4열)로 놓아, 스크롤하지 않아도
- * 여덟 개가 한 화면에 들어옵니다. 머리글·테마 고르기·리소스 안내는 그대로 둡니다.
+ * 일곱 개가 한 화면에 들어옵니다. 머리글·테마 고르기·리소스 안내는 그대로 둡니다.
  */
 @Composable
 fun HomeScreen(
@@ -200,7 +200,7 @@ fun HomeScreen(
  * 홈의 프로그램 카드 하나 (v1.0.4, 낮은 2열용).
  *
  * 왼쪽에 메달, 오른쪽에 이름 한 줄, 그 아래에 한 줄 설명. 높이를 70dp 남짓으로 줄여
- * 여덟 개가 한 화면에 들어오게 하면서도 누를 수 있는 넓이는 넉넉히 남깁니다.
+ * 일곱 개가 한 화면에 들어오게 하면서도 누를 수 있는 넓이는 넉넉히 남깁니다.
  */
 @Composable
 private fun CompactFeatureTile(
@@ -271,7 +271,7 @@ private fun Header(onOpenSettings: () -> Unit) {
                 color = MaterialTheme.colorScheme.onBackground
             )
             Text(
-                text = "여덟 가지 지니 프로그램, 한 곳에서",
+                text = "일곱 가지 지니 프로그램, 한 곳에서",
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )

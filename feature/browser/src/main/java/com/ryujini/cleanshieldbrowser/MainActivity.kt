@@ -6623,6 +6623,22 @@ class MainActivity : Activity() {
     /** v2.3.3: 기기 VPN 설정으로 가는 보조 단추(터널이 안 닫혔을 때만 보입니다). */
     private var vpnSheetSettings: TextView? = null
 
+    /** v1.0.7: VPN 창의 실시간 로그 창과 그 스크롤(새 줄이 오면 맨 아래로 내립니다). */
+    private var vpnSheetLog: TextView? = null
+    private var vpnSheetLogScroll: ScrollView? = null
+
+    /** 같은 로그를 두 번 붙이지 않기 위한 표시. */
+    private var vpnLogAttached = false
+
+    /** v1.0.7: 새 로그 줄이 생기면 VPN 창의 로그 칸에 바로 덧붙입니다. */
+    private val vpnLogWatcher: (String) -> Unit = { line ->
+        handler.post {
+            val view = vpnSheetLog ?: return@post
+            view.text = if (view.text.isNullOrEmpty()) line else view.text.toString() + "\n" + line
+            vpnSheetLogScroll?.post { vpnSheetLogScroll?.fullScroll(View.FOCUS_DOWN) }
+        }
+    }
+
     /** v2.3.3: 마지막으로 잰 실제 속도·지연. 창을 닫았다 열어도 남겨 둡니다. */
     @Volatile
     private var vpnProbe: VpnSpeedProbe.Result? = null
@@ -6698,6 +6714,86 @@ class MainActivity : Activity() {
         body.addView(problemView)
         vpnSheetProblem = problemView
 
+        // v1.0.7: 사용자 요구 — 큼직하고 스크롤되는 실시간 로그 창(높이 220dp, 새 줄이 오면 자동으로 맨 아래).
+        val logView = TextView(this).apply {
+            textSize = 11.5f
+            setTypeface(Typeface.MONOSPACE)
+            setTextColor(if (Skin.dark(this@MainActivity)) 0xFFD6E2EA.toInt() else 0xFF22303C.toInt())
+            setLineSpacing(dp(1).toFloat(), 1f)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+            text = VpnLog.snapshot()
+            setTextIsSelectable(true)
+        }
+        val logScroll = ScrollView(this).apply {
+            setBackgroundColor(
+                if (Skin.dark(this@MainActivity)) 0xFF0E141A.toInt() else 0xFFEFF3F6.toInt()
+            )
+            addView(logView, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+            isFillViewport = true
+        }
+        body.addView(logScroll, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(220)))
+        vpnSheetLog = logView
+        vpnSheetLogScroll = logScroll
+        VpnLog.add("OPEN", "VPN 창을 열었습니다")
+        VpnLog.addListener(vpnLogWatcher)
+        vpnLogAttached = true
+        logScroll.post { logScroll.fullScroll(View.FOCUS_DOWN) }
+
+        // v1.0.7: 로그를 꺼내 볼 수 있게 [로그 복사] · [파일 저장] 을 로그 창 바로 아래에 둡니다.
+        val logButtons = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(0, dp(6), 0, dp(6))
+        }
+        val copyLog = TextView(this).apply {
+            text = "로그 복사"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(ink)
+            background = Skin.rounded(
+                if (Skin.dark(this@MainActivity)) 0xFF232C34.toInt() else 0xFFE6EBEF.toInt(), 12, this
+            )
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            isClickable = true
+            setOnClickListener {
+                val text = VpnLog.snapshot()
+                if (text.isBlank()) {
+                    toast("복사할 로그가 아직 없어요")
+                } else {
+                    copyToClipboard(text)
+                    toast("VPN 로그를 복사했어요")
+                }
+            }
+        }
+        logButtons.addView(copyLog, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        val saveLog = TextView(this).apply {
+            text = "파일 저장"
+            textSize = 13f
+            gravity = Gravity.CENTER
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(Color.WHITE)
+            background = Skin.rounded(Skin.ACCENT, 12, this)
+            setPadding(dp(10), dp(9), dp(10), dp(9))
+            isClickable = true
+            setOnClickListener {
+                val text = VpnLog.snapshot()
+                if (text.isBlank()) {
+                    toast("저장할 로그가 아직 없어요")
+                    return@setOnClickListener
+                }
+                val name = VpnLog.export(this@MainActivity, text)
+                if (name != null) {
+                    VpnLog.saveToAppFile(this@MainActivity, text)
+                    toast("Download/CleanShield/" + name + " 에 저장했어요")
+                } else {
+                    toast("로그 파일을 저장하지 못했어요")
+                }
+            }
+        }
+        val saveParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { leftMargin = dp(8) }
+        logButtons.addView(saveLog, saveParams)
+        body.addView(logButtons)
+
         // v1.0.4: 서버 목록·속도·안내 글은 걷어 내고, [시작]/[종료] 단추 하나만 크게 둡니다.
         val action = TextView(this).apply {
             textSize = 14f
@@ -6763,14 +6859,20 @@ class MainActivity : Activity() {
                 "🌐 무료 VPN (VPNGate)",
                 body,
                 listOf(DlgButton("닫기", DlgButton.Role.PRIMARY)),
-                maxHeightFraction = 0.78f,
+                maxHeightFraction = 0.88f,
                 onDismiss = {
                     VpnTunnel.removeListener(vpnPhaseWatcher)
+                    if (vpnLogAttached) {
+                        VpnLog.removeListener(vpnLogWatcher)
+                        vpnLogAttached = false
+                    }
                     vpnSheetStatus = null
                     vpnSheetAction = null
                     vpnSheetProblem = null
                     vpnSheetDetail = null
                     vpnSheetSettings = null
+                    vpnSheetLog = null
+                    vpnSheetLogScroll = null
                 }
             )
         )

@@ -106,7 +106,6 @@ dependencies {
 
     implementation(project(":feature:memo"))
     implementation(project(":feature:browser"))
-    implementation(project(":feature:photo"))
     implementation(project(":feature:scraper"))
     implementation(project(":feature:meeting"))
     implementation(project(":feature:subtitle"))

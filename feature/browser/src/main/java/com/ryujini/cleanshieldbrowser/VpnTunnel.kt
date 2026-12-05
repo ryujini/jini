@@ -103,8 +103,11 @@ object VpnTunnel {
      * 사용자 신고: v2.3.1 에서 `연결 중…` 에서 멈춘 채 폰 인터넷이 막혔습니다. VpnService 는
      * 터널을 잡았는데 엔진이 붙지 못하면 트래픽이 갈 곳이 없어 먹통이 됩니다. 기다리기만 하지
      * 않고, 시간이 지나면 **끊고 실패 사유를 보여 줍니다**.
+     *
+     * v1.0.7: 서버 한 대를 기다리는 시간을 60초로 늘렸으므로, 이 안전선도 그보다 길게(65초) 둡니다.
+     * (60초가 되기 전에 우리가 먼저 끊어 버리면 "서버당 60초"가 지켜지지 않습니다.)
      */
-    const val CONNECT_TIMEOUT_MS = 20_000L
+    const val CONNECT_TIMEOUT_MS = 65_000L
 
     /**
      * v2.3.3 (VPN 끊김 수정): `conn.stop()` 을 보낸 뒤 기기의 VPN 인터페이스가 실제로 내려갈 때까지
@@ -152,6 +155,16 @@ object VpnTunnel {
     /** [CONNECT_TIMEOUT_MS] 안에 붙지 못하면 끊는 시계. */
     private var timeoutWatch: Runnable? = null
 
+    /**
+     * v1.0.7: `ASSIGN_IP`(기기에 tun 이 열린 순간)를 로그에 남기기 위해 연결 중에 잠깐잠깐
+     * 기기 VPN 인터페이스를 보는 시계와, 이미 남겼는지 표시.
+     */
+    private var ipWatch: Runnable? = null
+    private var ipLogged = false
+
+    /** v1.0.7: 같은 엔진 상태를 로그에 여러 번 쓰지 않으려고 마지막으로 적은 상태를 기억합니다. */
+    private var lastLoggedState: ConnectionState? = null
+
     /** 마지막으로 상태가 바뀐 시각 · 연결을 시도한 시각 (자동 전환 판단에 씁니다). */
     private var changedAt: Long = 0L
     private var attemptedAt: Long = 0L
@@ -183,9 +196,20 @@ object VpnTunnel {
         if (raw.isBlank()) return "서버 설정(.ovpn)을 읽지 못했어요"
         val profile = VpnProfile.normalize(raw, server.ip)
 
+        // v1.0.7: VPN 창의 실시간 로그에 무엇을 하는지 그대로 남깁니다.
+        VpnLog.add(
+            "WAIT",
+            "연결 요청 · " + server.country.ifBlank { "?" } + " · " + server.ip +
+                " · " + profile.lineSequence().firstOrNull { it.trim().startsWith("remote ") }.orEmpty()
+        )
+        if (VpnProfile.hasPersistTun(raw)) {
+            VpnLog.add("CONFIG", "persist-tun 줄을 지웠습니다 (실패해도 폰 인터넷을 잡지 않게)")
+        }
+
         // v2.3.3: 끊던 중이었다면 그 정리 작업이 이 새 연결을 건드리지 않게 세대를 올립니다.
         generation++
         tearingDown = false
+        lastLoggedState = null
         remember(app, server)
         setOn(app, true)
         markAttempt()
@@ -203,9 +227,12 @@ object VpnTunnel {
                 JiniVpnNotification::class.java.name,
                 emptyArray()
             )
+            VpnLog.add("WAIT", "OpenVPN 엔진에 설정을 넘겼습니다. 응답을 기다립니다 (최대 60초)")
+            startIpWatch(app)
             null
         } catch (t: Throwable) {
             problemText = "VPN 엔진을 시작하지 못했어요 (" + (t.javaClass.simpleName) + ")"
+            VpnLog.add("FAIL", problemText.orEmpty())
             setPhase(app, VpnPhase.ERROR)
             problemText
         }
@@ -225,6 +252,37 @@ object VpnTunnel {
     private fun cancelTimeout() {
         timeoutWatch?.let { main.removeCallbacks(it) }
         timeoutWatch = null
+        stopIpWatch()
+    }
+
+    /**
+     * v1.0.7: 연결 중에 기기의 `tun` 인터페이스가 열리는 순간(`ASSIGN_IP`)을 로그에 남깁니다.
+     * 0.3초마다 보다가, 한 번 적고 나면 연결됨·실패로 상태가 바뀔 때까지 조용히 지켜봅니다.
+     */
+    private fun startIpWatch(context: Context) {
+        stopIpWatch()
+        ipLogged = false
+        val app = context.applicationContext
+        val watch = object : Runnable {
+            override fun run() {
+                ipWatch = null
+                val now = phase
+                if (now != VpnPhase.CONNECTING && now != VpnPhase.RECONNECTING) return
+                if (!ipLogged && hostVpnUp(app) == true) {
+                    ipLogged = true
+                    VpnLog.add("ASSIGN_IP", "기기에 tun 인터페이스가 열렸습니다(주소 할당)")
+                }
+                ipWatch = this
+                main.postDelayed(this, 300L)
+            }
+        }
+        ipWatch = watch
+        main.postDelayed(watch, 300L)
+    }
+
+    private fun stopIpWatch() {
+        ipWatch?.let { main.removeCallbacks(it) }
+        ipWatch = null
     }
 
     private fun onConnectTimeout(context: Context) {
@@ -232,11 +290,12 @@ object VpnTunnel {
         val now = phase ?: readPhase(context)
         if (now != VpnPhase.CONNECTING && now != VpnPhase.RECONNECTING) return
         val app = context.applicationContext
+        VpnLog.add("FAIL", "65초 안에 서버와 연결되지 않아 스스로 끊습니다")
         // 먼저 터널을 닫아야 폰 인터넷이 살아납니다(연결된 척 남겨 두지 않습니다).
         // v2.3.3: 끊기가 비동기가 되었으므로, **다 내려간 뒤에** 사유를 남깁니다.
         disconnect(app) {
             if (isOn(app)) return@disconnect
-            problemText = "20초 안에 서버와 연결되지 않아 스스로 끊었어요. [▶ 연결] 로 다시 시도해 주세요"
+            problemText = "65초 안에 서버와 연결되지 않아 스스로 끊었어요. [▶ 시작] 로 다시 시도해 주세요"
             setPhase(app, VpnPhase.ERROR)
         }
     }
@@ -263,6 +322,8 @@ object VpnTunnel {
             setPhase(context, VpnPhase.OFF)
             return
         }
+        // v1.0.7: 엔진이 알려 준 상세 단계를 로그에 남깁니다(같은 단계는 한 번만).
+        logEngineState(state)
         val next = VpnStatusText.phaseOf(state)
         if (next == VpnPhase.CONNECTED) {
             // 연결됨을 받으면 실패 사유와 감시 시계를 지웁니다(기기에 VPN 이 실제로 있는지는
@@ -270,7 +331,28 @@ object VpnTunnel {
             problemText = null
             cancelTimeout()
         }
+        if (next == VpnPhase.ERROR) {
+            VpnLog.add("FAIL", problemText ?: "엔진이 연결 실패를 알렸습니다")
+        }
         setPhase(context, next)
+    }
+
+    /**
+     * v1.0.7: OpenVPN 3 엔진이 알려 주는 단계를 실시간 로그로 옮깁니다.
+     * (엔진이 주는 상태: `CONNECTING`·`READYFORCONNECT`·`CONNECTED`·`DISCONNECTED` 등)
+     */
+    private fun logEngineState(state: ConnectionState) {
+        if (lastLoggedState == state) return
+        lastLoggedState = state
+        when (state) {
+            ConnectionState.CONNECTING -> VpnLog.add("AUTH", "TLS 핸드셰이크·인증을 시작합니다")
+            ConnectionState.READYFORCONNECT -> VpnLog.add("GET_CONFIG", "엔진이 준비되어 서버 설정을 받습니다")
+            ConnectionState.CONNECTED -> VpnLog.add("CONNECTED", "터널 연결 완료")
+            ConnectionState.DISCONNECTING -> VpnLog.add("CLOSE", "엔진이 연결을 닫는 중입니다")
+            ConnectionState.DISCONNECTED -> VpnLog.add("DISCONNECTED", "엔진이 연결을 닫았습니다")
+            ConnectionState.PERMISSION_NOT_GRANTED -> VpnLog.add("FAIL", "VPN 권한이 허용되지 않았습니다")
+            ConnectionState.IDLE -> Unit
+        }
     }
 
     /**
@@ -307,6 +389,7 @@ object VpnTunnel {
         tearingDown = true
         // 끊는 동안에는 "끊김" 으로 보여 줍니다(곧 꺼짐/실패로 확정됩니다).
         setPhase(app, VpnPhase.DISCONNECTED)
+        VpnLog.add("CLOSE", "터널을 닫습니다 (다음 시도 전에 폰 인터넷을 돌려줍니다)")
         try {
             teardown.execute { runTeardown(app, known, gen, onDone) }
         } catch (t: Throwable) {
@@ -379,8 +462,10 @@ object VpnTunnel {
             if (stuck) {
                 // 터널이 아직 기기에 남아 있습니다 — "꺼짐" 이라고 적지 않습니다.
                 problemText = "VPN 이 아직 기기에 남아 있어요. 폰 설정의 VPN 에서 직접 끊어 주세요"
+                VpnLog.add("FAIL", problemText.orEmpty())
                 setPhase(app, VpnPhase.ERROR)
             } else {
+                VpnLog.add("OFF", "VPN 을 껐습니다 · 기기의 VPN 인터페이스가 내려갔습니다")
                 setPhase(app, VpnPhase.OFF)
             }
             runCatching { onDone?.invoke(!stuck) }

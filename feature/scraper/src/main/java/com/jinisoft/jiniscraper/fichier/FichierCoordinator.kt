@@ -169,7 +169,7 @@ class FichierCoordinator(
                 items[index] = current.copy(status = ItemStatus.RUNNING, note = null)
                 onUpdate(items.toList(), progress)
 
-                val resolved = resolveItem(current, referer = searchUrl, filters = request.filters) { updated ->
+                val resolved = resolveItem(current, referer = searchUrl) { updated ->
                     // 항목 하나를 확인하는 도중에도 찾은 주소를 바로 화면에 올립니다.
                     items[index] = updated
                     onUpdate(
@@ -216,7 +216,6 @@ class FichierCoordinator(
     suspend fun resolveItem(
         item: FichierItem,
         referer: String? = null,
-        filters: List<String> = emptyList(),
         onUpdate: (FichierItem) -> Unit = {},
     ): FichierItem {
         val links = LinkedHashMap<String, FichierLink>()
@@ -234,7 +233,6 @@ class FichierCoordinator(
         }
 
         val detailBlock = PageHeuristics.blockReason(detail)
-        var filterSkipped = false
         if (detailBlock != null) {
             manualUrls += detail.finalUrl.ifBlank { item.detailUrl }
             notes += detailBlock
@@ -245,31 +243,23 @@ class FichierCoordinator(
             current = current.copy(links = links.values.toList(), languages = extraction.languages)
             onUpdate(current)
 
-            // 조회 조건 필터(OR) — 상세 페이지 제목·지원 언어를 먼저 보고, 하나도 맞지 않으면
-            // 뒤의 경유(1fichier) 링크 추적을 통째로 생략합니다(속도 개선).
-            if (filters.isNotEmpty() && !FichierChips.matches(detailHaystack(item, detail, extraction), filters)) {
-                filterSkipped = true
-            } else {
-                followIntermediates(
-                    seeds = extraction.seeds,
-                    referer = item.detailUrl,
-                    links = links,
-                    manualUrls = manualUrls,
-                    notes = notes,
-                    onUpdate = {
-                        current = current.copy(links = links.values.toList())
-                        onUpdate(current)
-                    },
-                )
-            }
+            // v1.0.7: 조회 조건의 사전 필터링을 걷어 냈으므로 상세 페이지의 경유 링크를 그대로 따라갑니다.
+            followIntermediates(
+                seeds = extraction.seeds,
+                referer = item.detailUrl,
+                links = links,
+                manualUrls = manualUrls,
+                notes = notes,
+                onUpdate = {
+                    current = current.copy(links = links.values.toList())
+                    onUpdate(current)
+                },
+            )
         }
 
         val found = links.values.toList()
         val manual = manualUrls.firstOrNull()
         val note = when {
-            filterSkipped && found.isEmpty() ->
-                "조회 조건 필터에 맞지 않아 경유 링크 확인을 건너뜁니다"
-            filterSkipped -> notes.firstOrNull()
             found.isNotEmpty() && manualUrls.isNotEmpty() ->
                 "경유 페이지 ${manualUrls.size}곳은 사람 확인이 필요합니다"
             notes.isNotEmpty() -> notes.first()
@@ -365,26 +355,10 @@ class FichierCoordinator(
         }
     }
 
-    /** 상세 페이지에서 필터(OR)가 볼 글자 전부 — 글 제목·페이지 제목·지원 언어·링크/경유 설명. */
-    private fun detailHaystack(
-        item: FichierItem,
-        page: PageContent,
-        extraction: DetailExtractor.Result,
-    ): String = buildString {
-        append(item.title).append('\n')
-        append(page.title).append('\n')
-        append(page.description).append('\n')
-        append(extraction.languages)
-        extraction.links.forEach { link ->
-            append('\n').append(link.label)
-            append('\n').append(link.group)
-        }
-        extraction.seeds.forEach { seed ->
-            append('\n').append(seed.heading)
-            append('\n').append(seed.label)
-        }
-    }
-
+    /**
+     * v1.0.7: 조회 조건의 사전 필터링을 걷어 내면서 [detailHaystack] 도 함께 지웠습니다.
+     * (결과 필터는 화면([FichierFilter])이 결과 목록에만 적용합니다.)
+     */
     private data class QueuedPage(
         val url: String,
         val depth: Int,

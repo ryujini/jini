@@ -12,12 +12,6 @@ data class FichierRequest(
     val address: String = DEFAULT_ADDRESS,
     val keyword: String = DEFAULT_KEYWORD,
     val maxItems: Int? = null,
-    /**
-     * 조회 조건 필터(OR) — 입력한 문구를 쪼개지 않고 그대로 담습니다.
-     * 하나라도 상세 페이지 제목·지원 언어에 들어 있으면 통과하고, 하나도 맞지 않으면
-     * 뒤의 경유(1fichier) 링크 추적을 생략해 훨씬 빨리 끝납니다.
-     */
-    val filters: List<String> = emptyList(),
 ) {
     companion object {
         /** 테스트용 기본 주소 — 입력란에 미리 채워 둡니다. */
@@ -191,10 +185,13 @@ data class FichierState(
 }
 
 /**
- * 결과 필터 — 제목·묶음 제목·링크 라벨·지원 언어에 입력한 **모든** 단어가 들어 있는 항목만 남깁니다.
+ * 결과 필터 — 결과 목록 위에서 추가한 **키워드 칩(OR)** (v1.0.7).
  *
- * - 공백이나 쉼표로 나눈 단어를 모두 만족해야 합니다(AND).
- * - 대소문자를 가리지 않고, 단어가 더 긴 낱말 안에 들어 있어도 맞는 것으로 봅니다(`Korea` → `Korean`).
+ * v1.0.7: 조회 조건의 다중 필터 칩은 걷어 내고, 결과 목록 위의 필터를 칩 추가 방식으로 바꿨습니다.
+ *
+ * - 칩 중 **하나라도** 제목·묶음 제목·링크 라벨·지원 언어에 들어 있는 항목만 남깁니다(OR).
+ * - 대소문자를 가리지 않고(`lowercase()` 기준) 비교하며, 단어가 더 긴 낱말 안에 들어 있어도
+ *   맞는 것으로 봅니다(`Korea` → `Korean`).
  * - 글 전체(제목·글 언어)가 맞으면 그대로, 묶음 하나만 맞으면 **그 묶음의 링크만** 남깁니다.
  */
 object FichierFilter {
@@ -205,7 +202,7 @@ object FichierFilter {
             .filter { it.isNotEmpty() }
             .map { it.lowercase() }
 
-    fun matches(item: FichierItem, query: String): Boolean = apply(listOf(item), query).isNotEmpty()
+    fun matches(item: FichierItem, chips: List<String>): Boolean = apply(listOf(item), chips).isNotEmpty()
 
     /** 글 하나에서 검색에 쓰는 글자 전부(글 제목 + 묶음 제목 + 라벨 + 언어). */
     fun haystack(item: FichierItem): String = buildString {
@@ -219,15 +216,21 @@ object FichierFilter {
         }
     }.lowercase()
 
-    /** 필터를 적용한 항목 목록. 묶음 단위로 일부만 맞으면 그 묶음만 남깁니다. */
-    fun apply(items: List<FichierItem>, query: String): List<FichierItem> {
-        val words = tokens(query)
+    /** 필터 칩을 적용한 항목 목록. 묶음 단위로 일부만 맞으면 그 묶음만 남깁니다. */
+    fun apply(items: List<FichierItem>, chips: List<String>): List<FichierItem> {
+        val words = chips
+            .mapNotNull { chip -> chip.trim().takeIf { it.isNotEmpty() } }
+            .map { it.lowercase() }
         if (words.isEmpty()) return items
         return items.mapNotNull { item ->
             val itemText = (item.title + "\n" + item.languages).lowercase()
-            val wholeItemMatches = words.all { itemText.contains(it) }
+            // v1.0.7: 칩 중 하나라도 들어 있으면 통과(OR), 대소문자 구분 없음.
+            val wholeItemMatches = words.any { word -> itemText.contains(word) }
             if (wholeItemMatches) return@mapNotNull item
-            val kept = item.groups().filter { group -> words.all { groupText(group).contains(it) } }
+            val kept = item.groups().filter { group ->
+                val text = groupText(group)
+                words.any { word -> text.contains(word) }
+            }
             if (kept.isEmpty()) null else item.copy(links = kept.flatMap { it.links })
         }
     }
@@ -244,10 +247,10 @@ object FichierFilter {
 }
 
 /**
- * 조회 조건의 **다중 필터 칩(OR)**.
+ * **결과 필터 칩(OR)** — v1.0.7 부터 결과 목록 위의 필터가 이 칩을 씁니다.
  *
- * 입력한 문구를 공백으로 쪼개지 않고 그대로 한 칩으로 담고, 칩 중 **하나라도**
- * 제목·지원 언어에 들어 있으면 통과로 봅니다.
+ * 입력한 문구를 공백으로 쪼개지 않고 그대로 한 칩으로 담고, 중복(대소문자 무시)은 넣지 않습니다.
+ * 칩 중 **하나라도** 제목·묶음 제목·라벨·지원 언어에 들어 있으면 통과로 봅니다.
  */
 object FichierChips {
 

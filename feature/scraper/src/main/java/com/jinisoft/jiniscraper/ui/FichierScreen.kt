@@ -69,9 +69,13 @@ import com.jinisoft.jiniscraper.ui.theme.JiniColors
 /**
  * 1피처(dlpsgame 등) 주소 추출 화면.
  *
- * 위쪽에 조회 조건(주소·검색어·필터 칩·건수) 입력, 아래쪽에 항목별 결과가 **찾는 즉시** 하나씩 쌓입니다.
+ * 위쪽에 조회 조건(주소·검색어·건수) 입력, 아래쪽에 항목별 결과가 **찾는 즉시** 하나씩 쌓입니다.
+ * 결과 목록 위에는 **결과 필터 칩**(입력 + [추가], `×` 삭제)이 있어, 칩 중 하나라도 맞는 항목만 남깁니다.
  * 결과는 `CUSA57767 – USA` 같은 코드·지역 묶음 단위로 모아 보여 주고, 묶음 아래에 지원 언어를
- * 함께 적습니다. 스크랩이 끝나도 입력란(주소·검색어·건수·결과 필터)은 지우지 않습니다.
+ * 함께 적습니다. 스크랩이 끝나도 입력란(주소·검색어·건수·결과 필터 칩)은 지우지 않습니다.
+ *
+ * v1.0.7: 조회 조건 안의 다중 필터 칩과 사전 필터링을 걷어 내고(원래대로), 결과 목록 위의 필터를
+ * 칩 추가 방식(OR·대소문자 무시)으로 바꾸었습니다.
  */
 @Composable
 fun FichierScreen(
@@ -79,14 +83,12 @@ fun FichierScreen(
     address: String,
     keyword: String,
     count: String,
-    filter: String,
-    chips: List<String>,
+    filters: List<String>,
     showHeader: Boolean = true,
     onAddressChange: (String) -> Unit,
     onKeywordChange: (String) -> Unit,
     onCountChange: (String) -> Unit,
-    onFilterChange: (String) -> Unit,
-    onChipsChange: (List<String>) -> Unit,
+    onFiltersChange: (List<String>) -> Unit,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onClear: () -> Unit,
@@ -98,7 +100,7 @@ fun FichierScreen(
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
     val running = state.phase == FichierPhase.RUNNING
-    val visibleItems = FichierFilter.apply(state.items, filter)
+    val visibleItems = FichierFilter.apply(state.items, filters)
 
     fun copy(text: String) {
         clipboard.setText(AnnotatedString(text))
@@ -159,11 +161,9 @@ fun FichierScreen(
                     address = address,
                     keyword = keyword,
                     count = count,
-                    chips = chips,
                     onAddressChange = onAddressChange,
                     onKeywordChange = onKeywordChange,
                     onCountChange = onCountChange,
-                    onChipsChange = onChipsChange,
                     running = running,
                     state = state,
                     onStart = onStart,
@@ -186,8 +186,8 @@ fun FichierScreen(
             if (state.items.isNotEmpty()) {
                 item(key = "filter") {
                     FilterCard(
-                        value = filter,
-                        onChange = onFilterChange,
+                        chips = filters,
+                        onChange = onFiltersChange,
                         shown = visibleItems.size,
                         total = state.items.size,
                     )
@@ -206,7 +206,8 @@ fun FichierScreen(
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text(
-                            text = "‘$filter’에 맞는 항목이 없습니다. 필터를 지우면 전체가 다시 보입니다.",
+                            text = "‘" + filters.joinToString(" / ") +
+                                "’에 맞는 항목이 없습니다. 필터 칩을 지우면 전체가 다시 보입니다.",
                             style = MaterialTheme.typography.bodySmall,
                             color = JiniColors.Muted,
                             modifier = Modifier.padding(14.dp),
@@ -232,11 +233,9 @@ private fun InputCard(
     address: String,
     keyword: String,
     count: String,
-    chips: List<String>,
     onAddressChange: (String) -> Unit,
     onKeywordChange: (String) -> Unit,
     onCountChange: (String) -> Unit,
-    onChipsChange: (List<String>) -> Unit,
     running: Boolean,
     state: FichierState,
     onStart: () -> Unit,
@@ -299,11 +298,6 @@ private fun InputCard(
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))
-            FilterChipsField(
-                chips = chips,
-                enabled = !running,
-                onChange = onChipsChange,
-            )
             val preview = FichierSearchUrl.build(address, keyword)
             if (preview.isNotBlank()) {
                 Spacer(Modifier.height(6.dp))
@@ -354,77 +348,6 @@ private fun InputCard(
     }
 }
 
-/**
- * 조회 조건의 다중 필터 칩(OR).
- *
- * - 문구를 공백으로 쪼개지 않고 입력한 그대로 한 칩으로 담습니다.
- * - 추가한 칩 중 **하나라도** 상세 페이지 제목·지원 언어에 들어 있으면 통과(OR)하고,
- *   하나도 맞지 않으면 경유 링크 추적을 생략해 훨씬 빨리 끝납니다.
- */
-@Composable
-private fun FilterChipsField(
-    chips: List<String>,
-    enabled: Boolean,
-    onChange: (List<String>) -> Unit,
-) {
-    var draft by rememberSaveable { mutableStateOf("") }
-
-    fun commit() {
-        val next = FichierChips.add(chips, draft)
-        if (next != chips) onChange(next)
-        draft = ""
-    }
-
-    Text(
-        text = "조회 필터 (하나라도 맞으면 통과 · OR)",
-        style = MaterialTheme.typography.labelMedium,
-        color = JiniColors.Muted,
-    )
-    Spacer(Modifier.height(6.dp))
-    if (chips.isNotEmpty()) {
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(chips, key = { it }) { chip ->
-                FilterChipPill(text = chip, enabled = enabled) {
-                    onChange(chips.filterNot { it == chip })
-                }
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-    }
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(
-            value = draft,
-            onValueChange = { input -> draft = input.replace('\n', ' ') },
-            label = { Text("필터 추가") },
-            placeholder = { Text("예: Korean") },
-            singleLine = true,
-            enabled = enabled && chips.size < FichierRequest.MAX_FILTERS,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { commit() }),
-            modifier = Modifier.weight(1f),
-        )
-        Spacer(Modifier.width(8.dp))
-        OutlinedButton(
-            onClick = { commit() },
-            enabled = enabled && draft.isNotBlank() &&
-                chips.size < FichierRequest.MAX_FILTERS && !FichierChips.contains(chips, draft.trim()),
-            shape = RoundedCornerShape(12.dp),
-        ) {
-            Text("추가")
-        }
-    }
-    Text(
-        text = if (chips.isEmpty()) {
-            "공백으로 쪼개지 않고 입력한 문구 그대로 담습니다. 비워 두면 모두 통과합니다."
-        } else {
-            "칩 ${chips.size}개 · 하나라도 들어 있으면 통과합니다. 맞지 않는 글은 경유 링크 추적을 생략해 빨라집니다."
-        },
-        style = MaterialTheme.typography.labelSmall,
-        color = JiniColors.Muted,
-        modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-    )
-}
-
 /** 칩 하나 — 문구 + `×` 삭제 단추. */
 @Composable
 private fun FilterChipPill(text: String, enabled: Boolean, onRemove: () -> Unit) {
@@ -459,39 +382,78 @@ private fun FilterChipPill(text: String, enabled: Boolean, onRemove: () -> Unit)
     }
 }
 
+/**
+ * 결과 목록 위의 **필터 칩** (v1.0.7).
+ *
+ * - 입력창에 문구를 쓰고 **[추가]** 를 누르면 칩이 하나 생깁니다(공백으로 쪼개지 않음).
+ * - 칩 중 **하나라도** 맞는 항목만 남깁니다(OR). 중복은 대소문자 무시하고 넣지 않습니다.
+ * - 칩의 `×` 를 누르면 지워집니다.
+ */
 @Composable
 private fun FilterCard(
-    value: String,
-    onChange: (String) -> Unit,
+    chips: List<String>,
+    onChange: (List<String>) -> Unit,
     shown: Int,
     total: Int,
 ) {
+    var draft by rememberSaveable { mutableStateOf("") }
+
+    fun commit() {
+        val next = FichierChips.add(chips, draft)
+        if (next != chips) onChange(next)
+        draft = ""
+    }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = JiniColors.Surface),
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-            OutlinedTextField(
-                value = value,
-                onValueChange = onChange,
-                label = { Text("결과 필터") },
-                placeholder = { Text("결과 필터 (예: Korean English)") },
-                singleLine = true,
-                trailingIcon = {
-                    if (value.isNotEmpty()) {
-                        TextButton(onClick = { onChange("") }) {
-                            Text("지우기", style = MaterialTheme.typography.labelSmall, color = JiniColors.Muted)
+        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Text(
+                text = "결과 필터 (하나라도 맞으면 통과 · OR)",
+                style = MaterialTheme.typography.labelMedium,
+                color = JiniColors.Muted,
+            )
+            Spacer(Modifier.height(6.dp))
+            if (chips.isNotEmpty()) {
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(chips, key = { it }) { chip ->
+                        FilterChipPill(text = chip, enabled = true) {
+                            onChange(chips.filterNot { it == chip })
                         }
                     }
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+                }
+                Spacer(Modifier.height(6.dp))
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { input -> draft = input.replace('\n', ' ') },
+                    label = { Text("필터 키워드") },
+                    placeholder = { Text("예: Korean") },
+                    singleLine = true,
+                    enabled = chips.size < FichierRequest.MAX_FILTERS,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                    keyboardActions = KeyboardActions(onDone = { commit() }),
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                OutlinedButton(
+                    onClick = { commit() },
+                    enabled = draft.isNotBlank() &&
+                        chips.size < FichierRequest.MAX_FILTERS &&
+                        !FichierChips.contains(chips, draft.trim()),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text("추가")
+                }
+            }
             Text(
-                text = if (value.isBlank()) {
-                    "결과 ${total}개 · 제목·묶음 제목·라벨·지원 언어에서 찾습니다"
+                text = if (chips.isEmpty()) {
+                    "결과 ${total}개 · 제목·묶음 제목·라벨·지원 언어에서 찾습니다 (대소문자 무시)"
                 } else {
-                    "결과 ${shown}개 / 전체 ${total}개 · 입력한 단어가 모두 들어간 항목만 (예: Korean)"
+                    "결과 ${shown}개 / 전체 ${total}개 · 칩 중 하나라도 들어 있으면 통과(OR) · 대소문자 무시"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = JiniColors.Muted,
@@ -607,9 +569,9 @@ private fun GuideCard() {
             Spacer(Modifier.height(6.dp))
             listOf(
                 "1. 주소 + 검색어로 목록을 먼저 받습니다. 조회 건수를 비우면 끝까지, 쓰면 그 수만큼 받습니다.",
-                "2. 조회 필터 칩을 넣으면 상세 페이지 제목·지원 언어를 먼저 보고, 하나도 맞지 않으면 경유 링크 확인을 생략합니다.",
-                "3. 각 글의 상세 페이지에서 접힌 다운로드 영역까지 열어 주소를 찾습니다.",
-                "4. 찾은 주소는 CUSA57767 – USA 같은 코드·지역 묶음과 지원 언어로 모아 보여 줍니다.",
+                "2. 각 글의 상세 페이지에서 접힌 다운로드 영역까지 열어 주소를 찾습니다.",
+                "3. 찾은 주소는 CUSA57767 – USA 같은 코드·지역 묶음과 지원 언어로 모아 보여 줍니다.",
+                "4. 결과 목록 위의 필터 칩에 키워드를 넣으면, 칩 중 하나라도 맞는 항목만 남깁니다(OR·대소문자 무시).",
                 "5. 찾는 즉시 아래에 하나씩 쌓이고, 앱을 나가도 백그라운드에서 계속됩니다.",
             ).forEach { line ->
                 Text(

@@ -15,6 +15,8 @@ package com.ryujini.cleanshieldbrowser
  * - `remote` 줄이 없거나, 골라 둔 서버 주소와 다르면 **골라 둔 서버로** 다시 적습니다.
  *   (목록을 받은 뒤 그 서버가 죽어 다른 서버를 골랐을 때 설정과 실제 주소가 어긋나지 않게.)
  * - `client`·`dev tun` 이 빠져 있으면 넣습니다. VPNGate 글이 아니어도 최소한 tun 클라이언트로 읽히게.
+ * - v1.0.7: `persist-tun` 줄을 **지웁니다**. 연결에 실패해 엔진이 멈춰도 빈 `tun` 인터페이스가
+ *   기기에 남아 폰 전체 인터넷을 잡아 버리는 문제를 막습니다(사용자 요구).
  * - 그 밖의 줄(암호·인증·인증서·압축…)은 **한 줄도 바꾸지 않습니다.** VPNGate 서버가 내준
  *   그대로가 다른 OpenVPN 앱에서 실제로 붙던 설정이기 때문입니다.
  *
@@ -57,8 +59,17 @@ object VpnProfile {
         if (trimmed.none { it.trim() == "client" }) trimmed.add(0, "client")
         if (trimmed.none { it.trim().startsWith("dev ") }) trimmed.add(1, "dev tun")
 
+        // v1.0.7: `persist-tun` 은 연결이 끊기거나 실패해도 tun 인터페이스를 남겨 둡니다.
+        // 그러면 엔진이 멈춘 채로 폰의 모든 트래픽이 빈 터널로 들어가 인터넷이 먹통이 됩니다.
+        // VPNGate 설정에는 이 줄이 거의 없지만, 들어 있으면 반드시 걷어 냅니다.
+        trimmed.removeAll { line -> line.trim().equals("persist-tun", ignoreCase = true) }
+
         return trimmed.joinToString("\n") + "\n"
     }
+
+    /** 설정 글에 `persist-tun` 이 들어 있는지(로그에 "지웠다"고 적을 때 씁니다). */
+    fun hasPersistTun(raw: String): Boolean =
+        raw.lineSequence().any { it.trim().equals("persist-tun", ignoreCase = true) }
 
     /**
      * 골라 둔 서버로 향하는 `remote` 줄. 원래 줄에 있던 **포트·방식은 살립니다**
