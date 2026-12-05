@@ -39,10 +39,11 @@
 
 4. 이슈와 무관한 수정이면 그대로 진행하되, 확인했다는 사실을 작업 보고에 한 줄 남깁니다.
 
-## 3. 빌드는 GitHub Actions 로 — 로컬 전체 빌드 금지
+## 3. 빌드는 GitHub Actions 로 — 로컬 전체 빌드 금지 (하루 1회 오전 10시 정기 배포)
 
+- **평소 수정 작업은 소스 수정·테스트 검증·`main` 커밋/푸시까지만** 진행합니다. **`v*` 태그 생성 및 GitHub Release 배포는 하루 한 번, 매일 오전 10시 정기 배포에서만** 실행합니다(사용자가 즉시 배포를 별도로 지시한 경우에만 예외).
 - 로컬에서 `:app:assembleRelease` 전체 빌드를 돌리지 않습니다(로컬 환경이 느리고 제한적입니다).
-  대신 **소스를 수정 → `gradle.properties` 버전 올림 → `main` 푸시 + 버전 태그(`vX.Y.Z`) 푸시 →
+  대신 배포 시점에 **`gradle.properties` 버전 올림 → `main` 푸시 + 버전 태그(`vX.Y.Z`) 푸시 →
   GitHub Actions(`.github/workflows/build.yml`)가 릴리스 APK 빌드**까지 맡습니다.
 - 코드를 수정한 뒤 **`git push` 하기 전에 반드시** `./gradlew compileDebugKotlin` (또는 고친 모듈의 `:feature:xxx:compileDebugKotlin` / `assembleDebug`)을 먼저 실행해 **컴파일 에러가 없는지 검증한 후 푸시**합니다.
 - 서명은 저장소가 아니라 **Actions 시크릿**으로 넣습니다. 공통 서명 키는 `jini-apps-release.p12`
