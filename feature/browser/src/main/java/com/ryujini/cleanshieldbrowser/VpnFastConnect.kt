@@ -35,6 +35,14 @@ object VpnFastConnect {
     /** 연결 상태를 다시 보는 간격. 붙는 즉시·끊기는 즉시 알아채기 위한 것입니다. */
     private const val POLL_MS = 1_000L
 
+    /**
+     * v1.0.14: 엔진이 이만큼 오랫동안 **아무 상태도 알려 주지 않으면** 상태 알림을 다시 잇습니다.
+     *
+     * 사용자 요청대로 시간이 지났다고 우리가 끊지는 않습니다(`VpnAttemptPolicy`). 다만 앱 프로세스가
+     * 정리되며 엔진 콜백이 끊기는 경우가 있어, 그때는 기다리기만 하지 않고 다시 붙어 실제 상태를 받습니다.
+     */
+    private const val ENGINE_SILENT_MS = 20_000L
+
     sealed class State {
         /** [index]/[total] 번째 서버를 [server] 로 시도하는 중. */
         data class Trying(
@@ -69,6 +77,10 @@ object VpnFastConnect {
 
     /** 지금 기다리는 서버. */
     private var attemptServer: VpnGate.Server? = null
+
+    /** v1.0.14: 이 서버를 시도하기 시작한 시각과, 조용할 때 다시 붙어 봤는지. */
+    private var attemptStartedAt = 0L
+    private var resyncedThisAttempt = false
 
     /**
      * 이번 서버에서 기기의 `tun` 이 열린(`ASSIGN_IP`) 시각입니다(0 이면 아직 못 봄).
@@ -168,6 +180,8 @@ object VpnFastConnect {
         )
 
         attemptServer = server
+        attemptStartedAt = System.currentTimeMillis()
+        resyncedThisAttempt = false
         ipAssignedAt = 0L
 
         val problem = VpnTunnel.connect(context, server)
@@ -193,6 +207,16 @@ object VpnFastConnect {
         val context = appContext ?: return
         val server = attemptServer ?: return
         val phase = VpnTunnel.phase(context)
+
+        // v1.0.14: 엔진이 너무 오래 조용하면(콜백이 끊긴 것으로 보이면) 상태 알림을 다시 잇습니다.
+        // 끊는 것이 아니라 이어 받는 것이라, 엔진이 연결을 마쳤다면 이때 `CONNECTED` 가 옵니다.
+        if (!resyncedThisAttempt && VpnTunnel.engineEventAt() == 0L &&
+            System.currentTimeMillis() - attemptStartedAt >= ENGINE_SILENT_MS
+        ) {
+            resyncedThisAttempt = true
+            VpnLog.add("RESYNC", "엔진이 " + (ENGINE_SILENT_MS / 1000) + "초 동안 상태를 알리지 않아 다시 붙습니다 · " + server.ip)
+            VpnTunnel.rebind(context)
+        }
 
         // 기기의 tun 이 열린 순간을 ASSIGN_IP 로 봅니다. 이때부터는 거의 연결된 것으로 보고
         // 엔진이 연결 완료를 알릴 때까지 계속 기다립니다.
@@ -308,6 +332,10 @@ object VpnFastConnect {
         statusText = null
         attemptServer = null
         VpnLog.add("FAIL", reason)
+        // v1.0.14 (사용자 요구): 연결에 실패하면 VPN 로그를 앱 오류 기록(`:core:crashlog`)에도 남깁니다.
+        // 그래서 나중에 [오류 로그 보내기] 하나로 VPN 로그까지 개발자에게 전달됩니다.
+        val file = VpnLog.saveToCrashLog(appContext, VpnLog.snapshot(), "VPN 연결 실패 · " + reason)
+        if (file != null) VpnLog.add("SAVE", "VPN 로그를 오류 기록에 남겼습니다 · " + file)
         val notify = listener
         listener = null
         notify?.invoke(State.Failed(reason))

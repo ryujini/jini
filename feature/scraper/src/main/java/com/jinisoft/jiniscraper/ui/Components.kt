@@ -111,6 +111,10 @@ fun InfoChip(text: String, color: Color? = null, modifier: Modifier = Modifier) 
             style = MaterialTheme.typography.labelMedium,
             color = tint,
             fontWeight = FontWeight.SemiBold,
+            // v1.0.14: 줄이 좁아도 글자가 세로로 찌그러지지 않게 한 줄로만 그립니다.
+            // (넘치면 FlowRow 가 칩을 다음 줄로 내려놓습니다.)
+            maxLines = 1,
+            softWrap = false,
         )
     }
 }

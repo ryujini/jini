@@ -53,8 +53,8 @@ object HomePage {
 
         val ranking = StringBuilder()
         if (p.top.isEmpty()) {
-            ranking.append("<div class=\"empty\">아직 자주 가는 사이트가 없어요.<br>")
-            ranking.append("주소창에 사이트 주소를 넣어 둘러보면, 많이 간 곳이 여기에 1~5위로 쌓입니다.")
+            ranking.append("<div class=\"empty\">아직 자주 가는 페이지가 없어요.<br>")
+            ranking.append("주소창에 사이트 주소를 넣어 둘러보면, 많이 본 페이지가 여기에 1~5위로 쌓입니다.")
             ranking.append("<br><span class=\"hint\">사이트를 길게 누르면 즐겨찾기에 넣거나 목록에서 뺄 수 있어요.</span></div>")
         } else {
             for ((index, item) in p.top.withIndex()) {
@@ -63,7 +63,7 @@ object HomePage {
                     .append("\" href=\"").append(escape(item.url)).append("\">")
                 ranking.append("<span class=\"no\">").append(index + 1).append("</span>")
                 ranking.append("<span class=\"ti\">").append(escape(item.title)).append("</span>")
-                ranking.append("<span class=\"ho\">").append(escape(item.host)).append("</span>")
+                ranking.append("<span class=\"ho\">").append(escape(item.shortUrl)).append("</span>")
                 ranking.append("<span class=\"ct\">").append(item.count).append("회</span>")
                 ranking.append("</a>")
             }
@@ -139,7 +139,7 @@ a.util{display:block;text-align:center;background:$rankBg;color:$rankFg;border-r
 
 <div class="grid">$favorites</div>
 
-<div class="sec"><span>자주 가는 사이트</span><span class="k">TOP 5</span></div>
+<div class="sec"><span>자주 가는 페이지</span><span class="k">TOP 5</span></div>
 $ranking
 
 $trends

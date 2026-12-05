@@ -5,6 +5,8 @@ import android.content.Context
 import android.os.Environment
 import android.provider.MediaStore
 import android.util.Log
+import com.jinisoft.jini.core.crashlog.CrashLogStore
+import com.jinisoft.jini.core.crashlog.JiniCrashLogging
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -38,6 +40,11 @@ import java.util.concurrent.CopyOnWriteArrayList
  * 앱 안 메모리에 최근 [MAX_LINES] 줄만 들고 있고(창을 닫아도 최근 기록은 남습니다),
  * 사용자가 [파일 저장] 을 누르면 오류 기록과 같은 공개 폴더(`Download/CleanShield`)에
  * `지니VPN로그_yyyyMMdd-HHmmss.txt` 로 사본을 냅니다. 그 전에는 어디로도 나가지 않습니다.
+ *
+ * v1.0.14 (사용자 요구): **[파일 저장]·연결 실패 때는 앱의 오류 기록 저장소(`:core:crashlog`)에도
+ * 함께 남깁니다.** 파일 이름은 `지니오류기록_VPN_yyyyMMdd-HHmmss-vpn.txt` 이고, 자리는 앱의
+ * 다른 오류 기록과 같은 `filesDir/logs` 입니다. 그래서 [설정 → 오류 로그] 화면에 그대로 보이고,
+ * `오류 로그 보내기`로 개발자에게 보낼 때 VPN 로그도 함께 실립니다(따로 찾아 보낼 필요 없음).
  */
 object VpnLog {
 
@@ -142,6 +149,30 @@ object VpnLog {
             File(context.filesDir, "vpn_log.txt").writeText(text, Charsets.UTF_8)
         } catch (t: Throwable) {
             Log.d(TAG, "VPN 로그를 앱 안에 남기지 못했습니다", t)
+        }
+    }
+
+    /**
+     * v1.0.14: VPN 로그를 **앱 오류 기록과 같은 곳**(`:core:crashlog`, `filesDir/logs`)에
+     * `지니오류기록_VPN_yyyyMMdd-HHmmss-vpn.txt` 로 남깁니다.
+     *
+     * [summary] 는 오류 로그 목록에 한 줄로 보일 제목입니다(예: "VPN 연결 실패 · 모든 후보 실패").
+     * @return 저장한 파일 이름, 못 하면 null.
+     */
+    fun saveToCrashLog(context: Context?, text: String, summary: String): String? {
+        if (context == null || text.isBlank()) return null
+        return try {
+            val file = JiniCrashLogging.reportText(
+                module = "vpn",
+                summary = summary,
+                body = text,
+                note = "VPN 창의 실시간 로그 · " + summary,
+                prefix = CrashLogStore.VPN_PREFIX
+            )
+            file?.name
+        } catch (t: Throwable) {
+            Log.d(TAG, "VPN 로그를 오류 기록에 남기지 못했습니다", t)
+            null
         }
     }
 

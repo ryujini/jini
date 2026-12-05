@@ -12,8 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyColumnimport androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
@@ -27,6 +26,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -40,9 +40,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.jinisoft.jiniscraper.BuildConfig
 import com.jinisoft.jiniscraper.data.ExternalNetwork
+import com.jinisoft.jiniscraper.data.MailAddressSpec
 import com.jinisoft.jiniscraper.data.SettingsStore
 import com.jinisoft.jiniscraper.data.ThemeMode
 import com.jinisoft.jiniscraper.ui.theme.JiniColors
@@ -71,6 +73,12 @@ fun SettingsScreen(
     var downloadProgress by remember { mutableStateOf(0f) }
     var downloadedFile by remember { mutableStateOf<File?>(null) }
     var note by remember { mutableStateOf<String?>(null) }
+
+    // v1.0.14: 결과를 메일로 보낼 때 쓰는 받는 메일 주소.
+    var mailSavedAddress by remember { mutableStateOf(store.mailAddress()) }
+    var mailInput by remember { mutableStateOf(mailSavedAddress) }
+    var mailError by remember { mutableStateOf<String?>(null) }
+    var mailNote by remember { mutableStateOf<String?>(null) }
 
 
     LazyColumn(
@@ -172,6 +180,88 @@ fun SettingsScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = JiniColors.Amber,
                     )
+                }
+            }
+        }
+
+        item {
+            SectionCard(title = "받는 메일 주소") {
+                Text(
+                    text = "1피처 결과의 [메일] 단추를 누르면 이 주소로 주소 목록이 채워진 메일 작성 화면이 열립니다. " +
+                        "(안드로이드는 앱이 백그라운드에서 메일을 보내지 못해, 작성 화면까지만 열어 줍니다.)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = JiniColors.Muted,
+                )
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(
+                    value = mailInput,
+                    onValueChange = {
+                        mailInput = it
+                        mailError = null
+                        mailNote = null
+                    },
+                    label = { Text("받는 메일 주소") },
+                    placeholder = { Text("example@gmail.com") },
+                    singleLine = true,
+                    isError = mailError != null,
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (mailError != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = mailError.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = JiniColors.Danger,
+                    )
+                }
+                if (mailNote != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = mailNote.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = JiniColors.Mint,
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = {
+                            val clean = MailAddressSpec.normalize(mailInput)
+                            if (store.setMailAddress(clean)) {
+                                mailSavedAddress = clean
+                                mailInput = clean
+                                mailError = null
+                                mailNote = "저장했습니다 · " + clean
+                            } else {
+                                mailNote = null
+                                mailError = "메일 주소 형식이 올바르지 않습니다 (예: example@gmail.com)"
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = JiniColors.Mint,
+                            contentColor = JiniColors.OnMint,
+                        ),
+                    ) {
+                        Text("저장")
+                    }
+                    if (mailSavedAddress.isNotBlank()) {
+                        OutlinedButton(
+                            onClick = {
+                                store.clearMailAddress()
+                                mailSavedAddress = ""
+                                mailInput = ""
+                                mailError = null
+                                mailNote = "받는 메일 주소를 지웠습니다"
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                        ) {
+                            Text("지우기")
+                        }
+                    }
                 }
             }
         }

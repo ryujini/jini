@@ -59,7 +59,36 @@ class CrashLogStore(
     private val maxFiles: Int = 60
 ) {
 
-    fun fileCount(): Int = dir.listFiles { f -> f.isFile && f.name.startsWith(PREFIX) }?.size ?: 0
+    fun fileCount(): Int = byName()?.size ?: 0
+
+    /**
+     * v1.0.14: VPN 로그처럼 **예외가 아닌 긴 글**도 같은 형식·같은 폴더(`filesDir/logs`)에
+     * 남깁니다. 앱의 오류 로그 화면·'오류 로그 보내기'에 그대로 함께 실립니다.
+     *
+     * [prefix] 로 파일 이름 앞머리를 고를 수 있습니다. VPN 로그는 [VPN_PREFIX]
+     * (`지니오류기록_VPN_…`)로 남겨, 사용자가 [내 파일]이나 공유 화면에서도 알아보기 쉽게 합니다.
+     */
+    fun saveText(
+        module: String,
+        summary: String,
+        body: String,
+        note: String = "",
+        fatal: Boolean = false,
+        prefix: String = PREFIX,
+        threadName: String = Thread.currentThread().name,
+        appVersion: String = "",
+        deviceInfo: String = ""
+    ): File = write(
+        module = module,
+        summary = summary,
+        fatal = fatal,
+        threadName = threadName,
+        appVersion = appVersion,
+        deviceInfo = deviceInfo,
+        note = note,
+        body = body,
+        prefix = prefix
+    )
 
     fun save(
         module: String,
@@ -72,14 +101,39 @@ class CrashLogStore(
         deviceInfo: String = "",
         note: String = ""
     ): File {
+        return write(
+            module = module,
+            summary = summary,
+            fatal = fatal,
+            threadName = threadName,
+            appVersion = appVersion,
+            deviceInfo = deviceInfo,
+            note = note,
+            body = throwable?.stackTraceText() ?: "(스택트레이스 없음)",
+            prefix = PREFIX
+        )
+    }
+
+    /** 실제 파일을 쓰는 한 곳. 이름 규칙·본문 형식이 [save]·[saveText] 에서 같습니다. */
+    private fun write(
+        module: String,
+        summary: String,
+        fatal: Boolean,
+        threadName: String,
+        appVersion: String,
+        deviceInfo: String,
+        note: String,
+        body: String,
+        prefix: String
+    ): File {
         val now = clock()
         dir.mkdirs()
         val stamp = stampFormat().format(Date(now))
         val safeModule = module.replace(Regex("[^A-Za-z0-9_.:-]"), "_").take(60)
-        var target = File(dir, "$PREFIX$stamp-$safeModule.txt")
+        var target = File(dir, "$prefix$stamp-$safeModule.txt")
         var index = 1
         while (target.exists()) {
-            target = File(dir, "$PREFIX$stamp-$safeModule-${index++}.txt")
+            target = File(dir, "$prefix$stamp-$safeModule-${index++}.txt")
         }
         target.writeText(
             buildString {
@@ -94,17 +148,21 @@ class CrashLogStore(
                 appendLine("summary: $summary")
                 if (note.isNotBlank()) appendLine("note: ${note.replace('\n', ' ')}")
                 appendLine(STACK_MARK)
-                appendLine(throwable?.stackTraceText() ?: "(스택트레이스 없음)")
+                appendLine(body)
             }
         )
         prune()
         return target
     }
 
+    /** 오류 기록 파일인지(일반 `jini-error-`, v1.0.14 VPN 로그 `지니오류기록_VPN_`). */
+    private fun isLogFile(name: String): Boolean =
+        name.startsWith(PREFIX) || name.startsWith(VPN_PREFIX)
+
+    private fun byName(): Array<File>? = dir.listFiles { f -> f.isFile && isLogFile(f.name) }
+
     /** 최근 기록부터. */
-    fun files(): List<File> =
-        (dir.listFiles { f -> f.isFile && f.name.startsWith(PREFIX) } ?: emptyArray())
-            .sortedByDescending { it.name }
+    fun files(): List<File> = (byName() ?: emptyArray()).sortedByDescending { it.name }
 
     fun list(limit: Int = maxFiles): List<CrashLogEntry> = files().take(limit).mapNotNull { parse(it) }
 
@@ -177,6 +235,10 @@ class CrashLogStore(
 
     companion object {
         const val PREFIX = "jini-error-"
+
+        /** v1.0.14: VPN 로그를 오류 기록과 같은 폴더에 남길 때 쓰는 앞머리. */
+        const val VPN_PREFIX = "지니오류기록_VPN_"
+
         const val HEADER = "# 지니 오류 기록 v1"
         const val STACK_MARK = "--- stacktrace ---"
         private val KNOWN_KEYS = setOf(

@@ -209,9 +209,6 @@ class MainActivity : Activity() {
 
     /** v2.0.0 → v2.1.0: 링크를 꾹 눌렀을 때 뜨는 플로팅 미리보기(Peek). */
     private var peekPanel: View? = null
-    private var peekWeb: WebView? = null
-    private var peekTimer: ValueAnimator? = null
-    private var peekBlurView: WebView? = null
 
     /** 페이지가 "지금 링크를 누르고 있다"고 알려 온 상태 (그동안 WebView 기본 길게 누르기를 막습니다). */
     @Volatile
@@ -951,7 +948,7 @@ class MainActivity : Activity() {
 
         if (favs.isEmpty() && tops.isEmpty()) {
             card.addView(TextView(this).apply {
-                text = "즐겨찾기나 자주 가는 사이트가 아직 없어요"
+                text = "즐겨찾기나 자주 가는 페이지가 아직 없어요"
                 textSize = 12f
                 setTextColor(muted)
                 setPadding(dp(4), dp(4), dp(4), dp(4))
@@ -989,7 +986,7 @@ class MainActivity : Activity() {
         }
 
         if (tops.isNotEmpty()) {
-            card.addView(panelLabel("🔥 자주 가는 사이트 TOP 5"))
+            card.addView(panelLabel("🔥 자주 가는 페이지 TOP 5"))
             for ((index, item) in tops.withIndex()) {
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
@@ -1007,14 +1004,26 @@ class MainActivity : Activity() {
                     background = rounded(pillBg, dp(9))
                     layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply { rightMargin = dp(8) }
                 })
-                row.addView(TextView(this).apply {
-                    text = item.title.ifBlank { item.host }
+                // v1.0.14: 페이지 단위로 세므로 제목 아래에 방문한 주소도 한 줄로 곁들입니다.
+                val texts = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                }
+                texts.addView(TextView(this).apply {
+                    text = item.title.ifBlank { AdBlocker.hostOfUrl(item.url) }
                     textSize = 12.5f
                     setTextColor(ink)
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
                 })
+                texts.addView(TextView(this).apply {
+                    text = item.shortUrl
+                    textSize = 10f
+                    setTextColor(muted)
+                    maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.MIDDLE
+                })
+                row.addView(texts)
                 row.addView(TextView(this).apply {
                     text = item.count.toString() + "회"
                     textSize = 10.5f
@@ -1074,20 +1083,30 @@ class MainActivity : Activity() {
     }
 
     /**
-     * 즐겨찾기 칸 하나 (v2.3.0, 요구사항 4).
-     * 높이를 34dp 로 못 박고, 글자는 한 줄만 그립니다. 칸 폭은 줄마다 똑같이 4등분합니다.
+     * 즐겨찾기 칸 하나 (v2.3.0, 요구사항 4 → v1.0.14).
+     * 높이를 34dp 로 못 박고, 글자는 **절대로 두 줄로 접히지 않게** 한 줄만 그립니다.
+     * v1.0.14 (사용자 지적): 글자가 길고 앱 글꼴을 키운 경우 칸 안에서 두 줄로 줄바꿈되던 것을,
+     * 한 줄 고정 + 칸 폭에 맞춰 글자 크기 자동 축소 + `…` 로 고정했습니다.
      */
     private fun panelChip(label: String, url: String): TextView {
         return TextView(this).apply {
-            text = label.ifBlank { AdBlocker.hostOfUrl(url) }.trim()
+            text = label.ifBlank { AdBlocker.hostOfUrl(url) }
+                .replace(Regex("[\\r\\n\\t]+"), " ")
+                .trim()
             textSize = 12f
             gravity = Gravity.CENTER
             setTextColor(ink)
             background = Skin.stroked(Skin.pill(this@MainActivity), Skin.divider(this@MainActivity), 12, this@MainActivity)
             setPadding(dp(6), 0, dp(6), 0)
             maxLines = 1
+            setLines(1)
+            isSingleLine = true
             ellipsize = TextUtils.TruncateAt.END
+            includeFontPadding = false
+            // 칸이 좁으면 글자를 9~12sp 사이에서 줄여 한 줄에 담습니다(찌그러지거나 두 줄이 되지 않게).
+            setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP)
             isClickable = true
+            minHeight = dp(34)
             layoutParams = LinearLayout.LayoutParams(0, dp(34), 1f).apply {
                 leftMargin = dp(3)
                 rightMargin = dp(3)
@@ -1124,229 +1143,206 @@ class MainActivity : Activity() {
         }
     }
 
-    // ---------------------------------------------------------------- link peek (v2.0.0 → v2.1.0)
+    // ---------------------------------------------------------------- link menu (v1.0.14)
 
     /**
-     * 링크를 0.5초 꾹 누르면 뜨는 플로팅 미리보기 카드 (v2.1.0, 요청 2·3).
+     * v1.0.14 (사용자 요구): 링크를 길게 누르면 뜨는 **링크 메뉴**.
      *
-     * 화면의 84% 폭 · 62% 높이 둥근 카드에 그 주소를 미리 읽어 보여 주고, 맨 위 가는 막대가
-     * 3초 동안 차오릅니다. 단추는 없습니다.
-     *  - 계속 누르고 있으면 3.0초에 그 주소로 이동 ([commitPeek])
-     *  - 손을 떼거나 움직이면 즉시 닫힘 ([hidePeek])
-     * 카드는 손가락을 가로채지 않습니다(dispatchTouchEvent → false). 그래야 WebView 가 계속
-     * 같은 손가락을 받아 touchend 를 페이지 스크립트에 알려 줄 수 있습니다.
-     * 미리보기가 떠 있는 동안 뒤의 원본 화면은 흐려지고 어두운 막이 깔립니다.
+     * 예전에는 0.5초 꾹 누르면 페이지 미리보기(Peek) 카드가 떠서, 3초를 채워야 열렸습니다.
+     * 사용자는 "미리보기는 빼고, 사진처럼 둥근 카드 메뉴로 실제 되는 것만" 달라고 했습니다.
+     *
+     * 카드 맨 위에는 링크 주소(최대 2줄)를 두고, 아래에 실제로 동작하는 항목만 놓습니다.
+     *  - 새 탭에서 열기 · 백그라운드 탭에서 열기
+     *  - 텍스트 선택 · 링크 공유 · 링크 복사 · 링크 저장
+     * (지니브라우저에 없는 '탭 그룹'·'새 창'·'비밀 모드' 같은 메뉴는 넣지 않습니다.)
      */
-    private fun showPeek(url: String, title: String, source: WebView?) {
+    private fun showLinkMenu(url: String, title: String, source: WebView?) {
         if (isFinishing || isDestroyed) return
         if (!this::contentHolder.isInitialized) return
         if (url.isBlank() || !url.startsWith("http")) return
         hidePeek()
 
-        val cardWidth = (contentHolder.width.takeIf { it > 0 }
-            ?: resources.displayMetrics.widthPixels) * 84 / 100
-        val cardHeight = (contentHolder.height.takeIf { it > 0 }
-            ?: resources.displayMetrics.heightPixels) * 62 / 100
-
         val card = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            background = Skin.rounded(0xFF12161D.toInt(), 20, this@MainActivity)
+            background = Skin.rounded(Skin.dialogBg(this@MainActivity), 22, this@MainActivity)
             elevation = dp(12).toFloat()
-            clipToOutline = true
+            setPadding(dp(6), dp(12), dp(6), dp(10))
         }
-
-        // 3초 타이머 막대 (카드 맨 위 가는 선). 3초 동안 왼쪽에서 오른쪽으로 찹니다.
-        val timer = View(this).apply {
-            setBackgroundColor(accent)
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3))
-            pivotX = 0f
-            scaleX = 0f
-        }
-        card.addView(timer)
-
-        val header = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(dp(14), dp(10), dp(14), dp(8))
-        }
-        header.addView(TextView(this).apply {
-            text = title.ifBlank { compactUrl(url) }.take(70)
-            textSize = 12.5f
-            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
-            setTextColor(Color.WHITE)
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.END
-        })
-        header.addView(TextView(this).apply {
-            text = compactUrl(url).take(90)
-            textSize = 10.5f
-            setTextColor(0xFF9AA6B6.toInt())
-            maxLines = 1
-            ellipsize = TextUtils.TruncateAt.MIDDLE
-            setPadding(0, dp(2), 0, 0)
-        })
-        card.addView(header)
-
-        val frame = FrameLayout(this).apply {
-            setBackgroundColor(0xFF0F1218.toInt())
-            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
-        }
-        val preview = object : WebView(this@MainActivity) {
-            // 미리보기는 보여 주기만 합니다. 손가락을 받지 않아야 아래 페이지가 계속 같은
-            // 손가락(touchend)을 받아 "3초 유지 / 손 떼면 닫힘" 을 알 수 있습니다.
-            override fun dispatchTouchEvent(ev: MotionEvent): Boolean = false
-        }.apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
-            )
-            setBackgroundColor(0xFF0F1218.toInt())
-        }
-        try {
-            val settings = preview.settings
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.loadWithOverviewMode = true
-            settings.useWideViewPort = true
-            settings.javaScriptCanOpenWindowsAutomatically = false
-            settings.mediaPlaybackRequiresUserGesture = true
-            settings.userAgentString = userAgentString.ifBlank { settings.userAgentString }
-        } catch (t: Throwable) {
-        }
-        preview.webChromeClient = object : WebChromeClient() {
-            override fun onProgressChanged(view: WebView?, newProgress: Int) {
-                // 카드 위 타이머 막대는 3초 유지 시간을 보여 주므로, 페이지 진행률은 쓰지 않습니다.
-            }
-        }
-        preview.webViewClient = object : WebViewClient() {
-            // 미리보기 안에서 다른 곳으로 넘어가지 않고, 이 링크만 보여 줍니다.
-            override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean = true
-
-            @Deprecated("Deprecated in Java")
-            override fun shouldOverrideUrlLoading(view: WebView?, target: String?): Boolean = true
-        }
-        frame.addView(preview)
-        card.addView(frame)
-
+        // 맨 위: 링크 주소 (굵게, 최대 2줄).
         card.addView(TextView(this).apply {
-            text = "계속 누르고 있으면 열려요 · 손을 떼면 닫혀요"
-            textSize = 10.5f
-            setTextColor(0xFF9AA6B6.toInt())
-            gravity = Gravity.CENTER
-            setPadding(0, dp(7), 0, dp(9))
+            text = url
+            textSize = 13.5f
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setTextColor(ink)
+            maxLines = 2
+            ellipsize = TextUtils.TruncateAt.END
+            setPadding(dp(12), dp(2), dp(12), dp(6))
+        })
+        // 주소 아래 가는 나눔 선.
+        card.addView(View(this).apply {
+            setBackgroundColor(Skin.divider(this@MainActivity))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1).apply {
+                topMargin = dp(6)
+                bottomMargin = dp(4)
+            }
         })
 
-        // 카드와 막 모두 손가락을 받지 않습니다 (아래 WebView 가 계속 손가락을 받도록).
-        val layer = object : FrameLayout(this@MainActivity) {
-            override fun dispatchTouchEvent(ev: MotionEvent): Boolean = false
+        fun item(label: String, action: () -> Unit) {
+            card.addView(TextView(this).apply {
+                text = label
+                textSize = 14.5f
+                setTextColor(ink)
+                setPadding(dp(12), dp(12), dp(12), dp(12))
+                isClickable = true
+                setOnClickListener {
+                    hidePeek()
+                    action()
+                }
+            })
         }
+
+        item("새 탭에서 열기") { openNewTab(url) }
+        item("백그라운드 탭에서 열기") { openInBackgroundTab(url) }
+        item("텍스트 선택") { selectOrCopyText(source ?: webView, url) }
+        item("링크 공유") { shareLink(url) }
+        item("링크 복사") { copyLink(url) }
+        item("링크 저장") { saveLinkFromMenu(url) }
+
+        // 바깥을 누르면 닫히는 막.
+        val layer = FrameLayout(this)
         layer.addView(View(this).apply {
-            setBackgroundColor(0xB3000000.toInt())
-            isClickable = false
+            setBackgroundColor(0x33000000)
+            isClickable = true
+            setOnClickListener { hidePeek() }
         }, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
-        layer.addView(card, FrameLayout.LayoutParams(cardWidth, cardHeight, Gravity.CENTER))
+        val width = (contentHolder.width.takeIf { it > 0 }
+            ?: resources.displayMetrics.widthPixels).let { minOf(it, dp(420)) }
+        layer.addView(card, FrameLayout.LayoutParams(
+            width, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END
+        ).apply {
+            topMargin = dp(56)
+            rightMargin = dp(10)
+            leftMargin = dp(10)
+        })
         contentHolder.addView(layer, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
         ))
         peekPanel = layer
-        peekWeb = preview
         Skin.skin(card)
-
-        // 원본 화면을 흐리게 (Android 12+ RenderEffect / 10~11 CSS) + 어두운 막.
-        setPeekBlur(true, source)
-
-        try {
-            peekTimer = ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 3000L
-                interpolator = LinearInterpolator()
-                addUpdateListener { timer.scaleX = it.animatedValue as Float }
-                start()
-            }
-        } catch (t: Throwable) {
-        }
-
-        try {
-            preview.loadUrl(url)
-        } catch (t: Throwable) {
-        }
     }
 
-    /**
-     * 미리보기가 떠 있는 동안 뒤의 원본 화면만 흐리게 합니다 (요청 3).
-     *
-     * Android 12(S) 이상은 WebView 에 직접 블러(RenderEffect)를 걸고, Android 10~11 에서는
-     * 페이지에 CSS filter 를 넣습니다. 미리보기가 닫히는 즉시 걷어 냅니다.
-     */
-    private fun setPeekBlur(on: Boolean, source: WebView?) {
-        val target = source ?: activeTabOrNull() ?: return
-        if (on) peekBlurView = target
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            // Android 12+: 창 안의 WebView 자체를 흐리게 합니다.
-            try {
-                val effect = if (on) {
-                    RenderEffect.createBlurEffect(20f, 20f, Shader.TileMode.CLAMP)
-                } else {
-                    null
-                }
-                target.setRenderEffect(effect)
-            } catch (t: Throwable) {
-            }
-        } else {
-            // Android 10~11: 페이지에 CSS filter 를 넣습니다.
-            try {
-                target.evaluateJavascript(
-                    if (on) Scripts.PEEK_BLUR_ON else Scripts.PEEK_BLUR_OFF, null
-                )
-            } catch (t: Throwable) {
-            }
-        }
-        if (!on) {
-            // 어떤 안드로이드 버전에서든 남아 있을 수 있는 CSS 블러를 함께 걷어 냅니다.
-            try {
-                target.evaluateJavascript(Scripts.PEEK_BLUR_OFF, null)
-            } catch (t: Throwable) {
-            }
-        }
-    }
-
-    /** 3.0초를 넘게 누르고 있었을 때: 미리보기를 닫고 그 주소를 지금 탭에서 엽니다. */
-    private fun commitPeek(url: String) {
-        hidePeek()
-        if (url.isBlank()) return
-        allowedOnce.add(url)
-        try {
-            urlBar.clearFocus()
-            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager
-            imm.hideSoftInputFromWindow(urlBar.windowToken, 0)
-        } catch (t: Throwable) {
-        }
-        urlBar.setText(compactUrl(url))
-        webView.loadUrl(url)
-    }
-
-    /** 미리보기를 곧바로 닫고 블러·막을 걷어 냅니다 (손을 떼면 바로 불립니다). */
+    /** v1.0.14: 링크 메뉴(예전 미리보기 자리)를 닫습니다. 예전 호출 지점도 그대로 씁니다. */
     private fun hidePeek() {
         val panel = peekPanel ?: return
         peekPanel = null
         try {
-            peekTimer?.cancel()
-        } catch (t: Throwable) {
-        }
-        peekTimer = null
-        val preview = peekWeb
-        peekWeb = null
-        val blurView = peekBlurView
-        peekBlurView = null
-        try {
             contentHolder.removeView(panel)
         } catch (t: Throwable) {
         }
-        try {
-            preview?.stopLoading()
-            preview?.destroy()
-        } catch (t: Throwable) {
+    }
+
+    /** v1.0.14: 새 탭을 열되 지금 탭은 그대로 둡니다(백그라운드). */
+    private fun openInBackgroundTab(url: String) {
+        if (tabs.size >= MAX_TABS) {
+            toast("탭은 " + MAX_TABS + "개까지 열 수 있어요")
+            return
         }
-        setPeekBlur(false, blurView)
+        if (!NetGate.allowed(this)) {
+            toast(NetGate.offMessage())
+            return
+        }
+        try {
+            val view = createTab(visible = false)
+            view.loadUrl(url)
+            updateTabButton()
+            saveTabSession()
+            toast("백그라운드 탭에서 열었어요 · 탭 " + tabs.size + "개")
+        } catch (t: Throwable) {
+            toast("탭을 열지 못했어요")
+        }
+    }
+
+    /** v1.0.14: 링크의 글자를 고를 수 있으면 그 글자를, 아니면 주소를 복사합니다. */
+    private fun selectOrCopyText(source: WebView, url: String) {
+        try {
+            source.evaluateJavascript(
+                "(function(){try{return String(window.getSelection?window.getSelection().toString():'');}catch(e){return '';}})()"
+            ) { raw ->
+                val selected = try {
+                    (org.json.JSONTokener(raw ?: "").nextValue() as? String).orEmpty().trim()
+                } catch (t: Throwable) {
+                    ""
+                }
+                if (selected.isNotEmpty()) {
+                    copyToClipboard(selected)
+                    toast("선택한 텍스트를 복사했어요")
+                } else {
+                    copyToClipboard(url)
+                    toast("링크 주소를 복사했어요")
+                }
+            }
+        } catch (t: Throwable) {
+            copyToClipboard(url)
+            toast("링크 주소를 복사했어요")
+        }
+    }
+
+    /** v1.0.14: 링크를 공유 시트로 보냅니다. */
+    private fun shareLink(url: String) {
+        try {
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, url)
+            }
+            startActivity(Intent.createChooser(send, "링크 공유"))
+        } catch (t: Throwable) {
+            toast("공유할 앱을 열지 못했어요")
+        }
+    }
+
+    /** v1.0.14: 링크 주소를 클립보드에 복사합니다. */
+    private fun copyLink(url: String) {
+        copyToClipboard(url)
+        toast("링크를 복사했어요")
+    }
+
+    /**
+     * v1.0.14: **링크 저장** — 파일 주소면 다운로드로, 보통 페이지면 즐겨찾기에 저장합니다.
+     * (사용자 요구: "기존 다운로드/저장 매니저 또는 북마크 저장 연결 — 실제 동작하게")
+     */
+    private fun saveLinkFromMenu(url: String) {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        val ext = path.substringAfterLast('.', "")
+        val downloadable = ext in setOf(
+            "zip", "rar", "7z", "tar", "gz", "mp4", "mkv", "avi", "webm", "mp3", "m4a",
+            "pdf", "apk", "iso", "jpg", "jpeg", "png", "gif", "webp", "txt", "torrent", "exe"
+        )
+        if (downloadable) {
+            promptSaveLinkDownload(url)
+        } else {
+            addPin(AdBlocker.hostOfUrl(url), url)
+        }
+    }
+
+    /**
+     * v1.0.14: 파일 링크를 지금 탭의 주소·쿠키를 그대로 써서 내려받습니다.
+     * (지니브라우저의 다운로드 목록에 쌓이고, ⬇ 단추에서 확인할 수 있습니다.)
+     */
+    private fun promptSaveLinkDownload(url: String) {
+        val ua = try {
+            webView.settings.userAgentString ?: ""
+        } catch (t: Throwable) {
+            ""
+        }
+        val cookie = try {
+            CookieManager.getInstance().getCookie(url) ?: ""
+        } catch (t: Throwable) {
+            ""
+        }
+        val ok = DownloadHelper.startDirect(this, url, pageUrl, ua, cookie)
+        toast(if (ok) "파일 저장을 시작했어요 (⬇ 목록에서 확인)" else "저장을 시작하지 못했어요")
     }
 
     // ---------------------------------------------------------------- scroll bars (v2.0.0)
@@ -1836,6 +1832,20 @@ class MainActivity : Activity() {
                     target.evaluateJavascript(Scripts.YT_QUEUE_LONG_PRESS, null)
                 } catch (t: Throwable) {
                 }
+                return@setOnLongClickListener true
+            }
+            // v1.0.14 (사용자 요구): 링크를 길게 누르면 시스템 기본 메뉴 대신 우리 링크 메뉴를 띄웁니다.
+            // (미리보기 Peek 은 없앴습니다.) true 를 돌려주어 WebView 기본 메뉴(탭 그룹·새 창 등)를 막습니다.
+            val hit = target.hitTestResult
+            val link = hit?.extra
+            val linkType = hit?.type ?: 0
+            if (hit != null && !link.isNullOrBlank() &&
+                (link.startsWith("http://") || link.startsWith("https://")) &&
+                (linkType == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                    linkType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE ||
+                    linkType == WebView.HitTestResult.IMAGE_TYPE)
+            ) {
+                showLinkMenu(link, "", target)
                 return@setOnLongClickListener true
             }
             url.isBlank() || url.startsWith(START_ORIGIN) || url.startsWith("data:") ||
@@ -4651,12 +4661,8 @@ class MainActivity : Activity() {
             target.evaluateJavascript(Scripts.TRANSLATE, null)
             target.evaluateJavascript(Scripts.TTS_EXTRACT, null)
             target.evaluateJavascript(Scripts.EN_FIELD, null)
-            // v2.0.0: 실제 웹페이지에서만 링크를 꾹 눌러 미리보기(Peek)를 쓸 수 있게 합니다.
-            // (우리 첫 화면의 카드는 앱이 직접 길게 누르기를 받으므로 빠집니다.)
-            val peekPage = target.url ?: pageUrl
-            if (!peekPage.startsWith(START_ORIGIN) && !peekPage.startsWith("data:")) {
-                target.evaluateJavascript(Scripts.PEEK, null)
-            }
+            // v1.0.14 (사용자 요구): 링크 꾹 누르기 미리보기(Peek) 스크립트는 넣지 않습니다.
+            // 이제 WebView 의 길게 누르기를 앱이 직접 받아 깔끔한 링크 메뉴를 띄웁니다.
             val page = target.url ?: pageUrl
             if (AdBlocker.isYouTubeHost(AdBlocker.hostOfUrl(page))) {
                 // v2.2.3 (요구사항 2): 페이지 안에서 주소만 바뀌는 이동(SPA)에서도 광고 문을 잠급니다.
@@ -5893,7 +5899,7 @@ class MainActivity : Activity() {
         } catch (t: Throwable) {
             false
         }
-        toast(if (removed) "자주 가는 사이트에서 지웠어요" else "목록에 없는 사이트예요")
+        toast(if (removed) "자주 가는 페이지에서 지웠어요" else "목록에 없는 페이지예요")
         refreshHomeIfShown()
     }
 
@@ -6636,6 +6642,10 @@ class MainActivity : Activity() {
     private var vpnSheetLog: TextView? = null
     private var vpnSheetLogScroll: ScrollView? = null
 
+    /** v1.0.14: VPN 창의 직접 고르기 서버 목록 상자와 그 제목. */
+    private var vpnServerBox: LinearLayout? = null
+    private var vpnServerTitle: TextView? = null
+
     /** 같은 로그를 두 번 붙이지 않기 위한 표시. */
     private var vpnLogAttached = false
 
@@ -6792,9 +6802,21 @@ class MainActivity : Activity() {
                     return@setOnClickListener
                 }
                 val name = VpnLog.export(this@MainActivity, text)
+                // v1.0.14: 앱 오류 기록(`filesDir/logs`, 지니오류기록_VPN_…)에도 함께 남깁니다.
+                val crashName = VpnLog.saveToCrashLog(
+                    this@MainActivity,
+                    text,
+                    "VPN 로그 (사용자가 파일 저장) · " + VpnTunnel.statusLabel(this@MainActivity)
+                )
                 if (name != null) {
                     VpnLog.saveToAppFile(this@MainActivity, text)
-                    toast("Download/CleanShield/" + name + " 에 저장했어요")
+                    toast(
+                        if (crashName != null) "Download/CleanShield/" + name +
+                            " · 오류 기록에도 저장했어요"
+                        else "Download/CleanShield/" + name + " 에 저장했어요"
+                    )
+                } else if (crashName != null) {
+                    toast("오류 기록에 저장했어요 · " + crashName)
                 } else {
                     toast("로그 파일을 저장하지 못했어요")
                 }
@@ -6837,6 +6859,56 @@ class MainActivity : Activity() {
         body.addView(action)
         vpnSheetAction = action
 
+        // v1.0.14 (사용자 요구): 자동 연결이 안 될 때 직접 고를 수 있게 **서버 목록**을 되살렸습니다.
+        // 예전(수동 선택 시절) 앱에서 붙던 방식 그대로, 서버 한 줄을 누르면 그 서버로 바로 붙습니다.
+        val serverTitle = TextView(this).apply {
+            text = "서버 직접 고르기 (해외 빠른 순 5곳)"
+            textSize = 12f
+            setTextColor(inkSoft)
+            setPadding(dp(2), dp(14), dp(2), dp(4))
+        }
+        body.addView(serverTitle)
+        vpnServerTitle = serverTitle
+        val serverBox = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        body.addView(serverBox)
+        vpnServerBox = serverBox
+        val reload = TextView(this).apply {
+            text = "🔄 서버 목록 다시 받기"
+            textSize = 13f
+            setTextColor(accent)
+            setTypeface(Typeface.DEFAULT, Typeface.BOLD)
+            setPadding(dp(2), dp(10), dp(2), dp(2))
+            isClickable = true
+        }
+        body.addView(reload)
+
+        fun loadServers() {
+            val box = vpnServerBox ?: return
+            val label = vpnServerTitle ?: return
+            label.text = "서버 직접 고르기 (해외 빠른 순 5곳)"
+            VpnGate.fetch(this@MainActivity) { servers, problem ->
+                if (isFinishing || isDestroyed) return@fetch
+                box.removeAllViews()
+                if (servers.isNullOrEmpty()) {
+                    label.text = problem ?: "지금 쓸 수 있는 서버가 없어요"
+                    return@fetch
+                }
+                val top = VpnGate.foreignFastest(servers, 5)
+                if (top.isEmpty()) {
+                    val onlyKr = VpnGate.fastest(servers)
+                    label.text = "해외 서버가 없어 한국 서버만 보여 줘요"
+                    if (onlyKr != null) box.addView(vpnServerRow(onlyKr, onlyKr))
+                    Skin.skin(box)
+                    return@fetch
+                }
+                val best = top.first()
+                for (server in top) box.addView(vpnServerRow(server, best))
+                Skin.skin(box)
+            }
+        }
+        loadServers()
+        reload.setOnClickListener { loadServers() }
+
         // v1.0.4: 터널이 안 닫혀 폰 인터넷이 막힐 때만 나타나는 비상구(평소에는 보이지 않습니다).
         val settingsBtn = TextView(this).apply {
             text = "⚙ 기기 VPN 설정 열기"
@@ -6859,8 +6931,25 @@ class MainActivity : Activity() {
         vpnSheetSettings = settingsBtn
 
         VpnTunnel.addListener(vpnPhaseWatcher)
+        // v1.0.14: 앱을 다시 켰거나 화면이 엔진 콜백을 놓쳤을 수 있으니, 창을 열 때 한 번 다시 붙습니다.
+        // (연결 중일 때만 — 이미 연결됐거나 꺼져 있으면 건드리지 않습니다.)
+        val opening = VpnTunnel.phase(this)
+        if (VpnTunnel.isOn(this) && (opening == VpnPhase.CONNECTING || opening == VpnPhase.RECONNECTING)) {
+            VpnTunnel.rebind(this)
+        }
         paintVpnSheet(VpnTunnel.phase(this))
         refreshVpnFacts()
+
+        // v1.0.14: 화면이 스스로 2초마다 실제 상태를 다시 읽어 그립니다.
+        // (알림은 연결됨인데 화면이 계속 '연결 중' 이던 불일치를 없앱니다.)
+        val tick = object : Runnable {
+            override fun run() {
+                if (vpnSheetStatus == null) return
+                paintVpnSheet(VpnTunnel.phase(this@MainActivity))
+                handler.postDelayed(this, 2_000L)
+            }
+        }
+        handler.postDelayed(tick, 2_000L)
 
         trackModal(
             "vpn",
@@ -6872,6 +6961,7 @@ class MainActivity : Activity() {
                 maxHeightFraction = 0.88f,
                 onDismiss = {
                     VpnTunnel.removeListener(vpnPhaseWatcher)
+                    handler.removeCallbacks(tick)
                     if (vpnLogAttached) {
                         VpnLog.removeListener(vpnLogWatcher)
                         vpnLogAttached = false
@@ -6883,9 +6973,52 @@ class MainActivity : Activity() {
                     vpnSheetSettings = null
                     vpnSheetLog = null
                     vpnSheetLogScroll = null
+                    vpnServerBox = null
+                    vpnServerTitle = null
                 }
             )
         )
+    }
+
+    /**
+     * v1.0.14: VPN 창의 서버 한 줄. 누르면 그 서버로 **바로** 붙습니다(수동 선택).
+     * 자동 연결이 안 될 때 예전 수동 선택 화면처럼 한 곳을 직접 골라 볼 수 있게 합니다.
+     */
+    private fun vpnServerRow(server: VpnGate.Server, best: VpnGate.Server?): LinearLayout {
+        val starred = best != null && server.ip == best.ip
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(8), dp(9), dp(8), dp(9))
+            isClickable = true
+            background = Skin.rounded(Skin.pill(this@MainActivity), 12, this@MainActivity)
+            setOnClickListener {
+                val busy = VpnFastConnect.isRunning() || VpnTunnel.isTearingDown()
+                if (busy) VpnFastConnect.cancel()
+                connectVpnAskingPermission(server)
+            }
+        }
+        row.addView(TextView(this).apply {
+            text = (if (starred) "⭐ " else "") + server.label + " · " + server.speedLabel
+            textSize = 13.5f
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            setTextColor(if (starred) accent else ink)
+            setTypeface(Typeface.DEFAULT, if (starred) Typeface.BOLD else Typeface.NORMAL)
+        })
+        row.addView(TextView(this).apply {
+            text = VpnGate.transportOf(server).ifBlank { "통신 방식 ?" } + " · 지연 " +
+                (if (server.pingMs > 0) server.pingMs.toString() + "ms" else "-") +
+                " · 접속 " + server.sessions + "명"
+            textSize = 11.5f
+            maxLines = 1
+            setTextColor(inkSoft)
+        })
+        val params = LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT
+        ).apply { bottomMargin = dp(6) }
+        row.layoutParams = params
+        return row
     }
 
     /**
@@ -9290,26 +9423,24 @@ class MainActivity : Activity() {
             handler.post { showHomeLongPress(kind, url, title) }
         }
 
-        /** v2.1.0: 링크를 0.5초 꾹 누르면 플로팅 미리보기를 열어 달라고 알려 줍니다. */
+        /** v1.0.14: 링크를 길게 누르면 미리보기 대신 **링크 메뉴**를 띄웁니다(예전 이름 그대로 둠). */
         @JavascriptInterface
         fun peekStart(url: String, title: String) {
             if (url.length > 2000 || title.length > 200) return
             if (!url.startsWith("http")) return
-            handler.post { showPeek(url, title, tab) }
+            handler.post { showLinkMenu(url, title, tab) }
         }
 
-        /** v2.1.0: 3.0초까지 계속 누르고 있으면 미리보기를 닫고 그 주소로 바로 갑니다. */
+        /** v1.0.14: 메뉴는 손을 떼어도 닫히지 않습니다(예전 3초 이동 기능 제거). */
         @JavascriptInterface
         fun peekCommit(url: String) {
-            if (url.length > 2000) return
-            if (!url.startsWith("http")) return
-            handler.post { commitPeek(url) }
+            // 예전 미리보기의 "3초 유지하면 열기"는 없앴습니다. 아무 것도 하지 않습니다.
         }
 
-        /** v2.1.0: 손을 떼거나 움직였을 때 미리보기를 곧바로 닫습니다. */
+        /** v1.0.14: 메뉴는 바깥을 누를 때 닫힙니다(손을 떼는 것과 무관). */
         @JavascriptInterface
         fun peekCancel() {
-            handler.post { hidePeek() }
+            // 예전 미리보기는 손을 떼면 닫혔지만, 지금 메뉴는 바깥을 눌러야 닫힙니다.
         }
 
         /** v2.1.0: 링크에 손가락을 올린 동안 WebView 의 기본 길게 누르기(글자 선택)를 막습니다. */

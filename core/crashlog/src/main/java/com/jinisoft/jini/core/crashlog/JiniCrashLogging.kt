@@ -74,6 +74,37 @@ object JiniCrashLogging {
         }
     }
 
+    /**
+     * v1.0.14: 예외가 아닌 **긴 기록**(VPN 연결 로그 등)을 오류 기록과 같은 곳에 남깁니다.
+     *
+     * [CrashLogStore.VPN_PREFIX] 를 주면 `지니오류기록_VPN_yyyyMMdd-HHmmss-vpn.txt` 로 저장되고,
+     * 오류 로그 화면·'오류 로그 보내기'에도 함께 실립니다.
+     * 실패해도 앱 동작을 막지 않도록 예외를 밖으로 던지지 않습니다.
+     */
+    fun reportText(
+        module: String,
+        summary: String,
+        body: String,
+        note: String = "",
+        prefix: String = CrashLogStore.PREFIX
+    ): File? {
+        if (!enabled) return null
+        val target = store ?: return null
+        return runCatching {
+            target.saveText(
+                module = module,
+                summary = summary,
+                body = body,
+                note = note,
+                fatal = false,
+                prefix = prefix,
+                threadName = Thread.currentThread().name,
+                appVersion = appVersion,
+                deviceInfo = deviceInfo
+            )
+        }.getOrNull()
+    }
+
     /** 치명적 오류를 남깁니다(핸들러가 부릅니다). */
     internal fun recordFatal(module: String, throwable: Throwable): File? {
         val target = store ?: return null

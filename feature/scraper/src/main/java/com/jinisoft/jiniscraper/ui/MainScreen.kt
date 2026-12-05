@@ -12,6 +12,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -40,6 +42,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -97,6 +100,9 @@ import com.jinisoft.jiniscraper.core.SearchLink
 import com.jinisoft.jiniscraper.core.TargetKind
 import com.jinisoft.jiniscraper.core.VideoDetector
 import com.jinisoft.jiniscraper.data.ExternalNetwork
+import com.jinisoft.jiniscraper.data.KeywordHistoryStore
+import com.jinisoft.jiniscraper.data.MailAddressSpec
+import com.jinisoft.jiniscraper.data.SettingsStore
 import com.jinisoft.jiniscraper.data.UrlHistoryStore
 import com.jinisoft.jiniscraper.net.OkHttpStaticSource
 import com.jinisoft.jiniscraper.scraper.ScrapePhase
@@ -142,7 +148,13 @@ fun MainScreen(
     val focus = LocalFocusManager.current
     val snackbar = remember { SnackbarHostState() }
     val urlHistoryStore = remember { UrlHistoryStore(context) }
+    val keywordHistoryStore = remember { KeywordHistoryStore(context) }
+    val settingsStore = remember { SettingsStore(context) }
     val lazyState = listState ?: rememberLazyListState()
+    var recentKeywords by remember { mutableStateOf(keywordHistoryStore.list()) }
+    var mailDialog by remember { mutableStateOf(false) }
+    var mailSubject by remember { mutableStateOf("") }
+    var mailBody by remember { mutableStateOf("") }
 
     var targetKind by rememberSaveable(initialTarget) { mutableStateOf(initialTarget) }
     var keyword by rememberSaveable { mutableStateOf("삼성전자") }
@@ -188,6 +200,44 @@ fun MainScreen(
         }
     }
 
+    /**
+     * v1.0.14: 결과를 메일 앱 작성 화면에 받는 사람·제목·본문(링크 목록)까지 채워 열어 줍니다.
+     * (안드로이드는 앱이 백그라운드에서 메일을 보내지 못합니다.)
+     */
+    fun openMailApp(to: String, subject: String, body: String) {
+        val mailto = Uri.parse(
+            "mailto:" + Uri.encode(to) + "?subject=" + Uri.encode(subject) + "&body=" + Uri.encode(body)
+        )
+        try {
+            context.startActivity(Intent(Intent.ACTION_SENDTO, mailto))
+        } catch (t: Throwable) {
+            val fallback = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, body)
+            }
+            runCatching {
+                context.startActivity(Intent.createChooser(fallback, "메일로 보내기"))
+            }.onFailure {
+                Toast.makeText(context, "메일 앱을 열지 못했습니다", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** [메일] — 저장된 받는 주소가 있으면 바로, 없으면 한 번만 물어봅니다. */
+    fun startMail(result: ScrapeResult) {
+        val text = ResultFormatter.toPlainText(result)
+        if (text.isBlank()) {
+            Toast.makeText(context, "보낼 링크가 없습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        mailSubject = "지니스크랩 결과 · " + result.targetLabel
+        mailBody = text
+        val saved = settingsStore.mailAddress()
+        if (MailAddressSpec.isValid(saved)) openMailApp(saved, mailSubject, mailBody) else mailDialog = true
+    }
+
     fun startNow() {
         if (!ExternalNetwork.isAllowed()) {
             error = ExternalNetwork.BLOCKED_MESSAGE
@@ -209,6 +259,9 @@ fun MainScreen(
         if (targetKind == TargetKind.URL) {
             // 직접 입력해 조회한 주소는 주소 콤보에 남겨 둡니다.
             urlHistory = urlHistoryStore.add(url.trim())
+        } else {
+            // v1.0.14: 검색한 키워드는 최근 검색어에 남겨, 다음에 1탭으로 다시 고를 수 있게 합니다.
+            recentKeywords = keywordHistoryStore.add(keyword)
         }
         onStart(
             ScrapeRequest(
@@ -335,6 +388,18 @@ fun MainScreen(
                         ),
                         colors = fieldColors(),
                     )
+                    // v1.0.14: 최근 검색어 칩 — 누르면 입력칸에 바로 들어갑니다.
+                    if (targetKind != TargetKind.URL) {
+                        RecentKeywordRow(
+                            keywords = recentKeywords,
+                            onPick = { picked ->
+                                keyword = picked
+                                error = null
+                            },
+                            onDelete = { item -> recentKeywords = keywordHistoryStore.remove(item) },
+                            enabled = !busy,
+                        )
+                    }
                 }
             }
 
@@ -562,7 +627,8 @@ fun MainScreen(
                                 context.startActivity(Intent.createChooser(share, "스크랩 결과 공유"))
                             }
                         },
-                                        onClear = onClear,
+                        onMail = { startMail(result) },
+                        onClear = onClear,
                     )
                 }
 
@@ -629,6 +695,64 @@ fun MainScreen(
                 )
             }
         }
+    }
+
+    // v1.0.14: 받는 메일 주소가 없을 때 한 번만 물어보고, 설정에 저장한 뒤 메일 앱을 엽니다.
+    if (mailDialog) {
+        var input by remember { mutableStateOf(settingsStore.mailAddress()) }
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { mailDialog = false },
+            title = { Text("받는 메일 주소") },
+            text = {
+                Column {
+                    Text(
+                        text = "결과를 보낼 메일 주소를 한 번만 넣어 주세요. " +
+                            "저장한 주소는 설정에서 바꿀 수 있습니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JiniColors.Muted,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = {
+                            input = it
+                            error = null
+                        },
+                        label = { Text("메일 주소") },
+                        placeholder = { Text("example@gmail.com") },
+                        singleLine = true,
+                        isError = error != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    error?.let { message ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JiniColors.Danger,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = MailAddressSpec.normalize(input)
+                    if (!settingsStore.setMailAddress(clean)) {
+                        error = "메일 주소 형식이 올바르지 않습니다 (예: example@gmail.com)"
+                    } else {
+                        mailDialog = false
+                        openMailApp(clean, mailSubject, mailBody)
+                    }
+                }) {
+                    Text("저장하고 메일 열기")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mailDialog = false }) { Text("취소") }
+            },
+        )
     }
 }
 
@@ -805,7 +929,11 @@ private fun ProgressCard(state: ScrapeState, maxLinks: Int) {
         // 검색 링크 상한은 단계에 따라 비어 있을 수 있으니, 값이 있을 때만 보여 줍니다.
         val searchLimit = progress?.total?.takeIf { it > 0 } ?: maxLinks
         val foundLinks = progress?.collected ?: 0
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // v1.0.14: 칩이 줄을 넘으면 다음 줄로 내려가게 합니다(좁은 화면에서 글자가 세로로 찌그러지지 않게).
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             InfoChip("검색 링크 ${searchLimit}개까지")
             if (progress?.stage == ScrapeProgress.Stage.DOWNLOADS) {
                 InfoChip("다운로드 ${foundLinks}개", color = JiniColors.Amber)
@@ -823,6 +951,7 @@ private fun ProgressCard(state: ScrapeState, maxLinks: Int) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ResultSummary(
     result: ScrapeResult,
@@ -835,12 +964,17 @@ private fun ResultSummary(
     onSelectKind: (ResultKind) -> Unit,
     onCopyAll: () -> Unit,
     onShare: () -> Unit,
+    onMail: () -> Unit,
     onClear: () -> Unit,
 ) {
     SectionCard(title = "결과") {
         Text(result.targetLabel, style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(6.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // v1.0.14: 칩이 많아 한 줄을 넘으면, 글자가 세로로 찌그러지지 않고 다음 줄로 내려가게 합니다.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             if (live) {
                 InfoChip("지금까지 수집 · 진행 중", color = JiniColors.Mint)
             }
@@ -890,7 +1024,12 @@ private fun ResultSummary(
             onClose = if (savedFavoriteAt != null) onCloseFavorite else null,
         )
         Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // v1.0.14: 단추가 줄을 넘으면 다음 줄로 내려가게 하고, 글자는 한 줄로 고정합니다.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
+        ) {
             Button(
                 onClick = onCopyAll,
                 shape = RoundedCornerShape(12.dp),
@@ -899,16 +1038,20 @@ private fun ResultSummary(
                     contentColor = JiniColors.OnMint,
                 ),
             ) {
-                Text("전체 링크 복사")
+                Text("전체 링크 복사", maxLines = 1, softWrap = false)
             }
             OutlinedButton(onClick = onShare, shape = RoundedCornerShape(12.dp)) {
                 Icon(Icons.Filled.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
-                Text("텍스트 공유")
+                Text("텍스트 공유", maxLines = 1, softWrap = false)
+            }
+            // v1.0.14 (사용자 요구): 검색 결과도 받는 메일 주소로 보낼 수 있게 합니다.
+            OutlinedButton(onClick = onMail, shape = RoundedCornerShape(12.dp)) {
+                Text("메일", maxLines = 1, softWrap = false)
             }
             if (!live) {
                 TextButton(onClick = onClear) {
-                    Text("결과 지우기", color = JiniColors.Muted)
+                    Text("결과 지우기", color = JiniColors.Muted, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -1123,6 +1266,7 @@ private fun ResultTextFilterCard(
  *
  * 무엇을 스크랩했는지(제목·주소·요약/본문 앞부분)와 몇 개를 모았는지 한눈에 보여 줍니다.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ScrapedPageCard(
     result: ScrapeResult,
@@ -1155,7 +1299,11 @@ private fun ScrapedPageCard(
             }
         }
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        // v1.0.14: 좁은 화면에서도 칩이 세로로 찌그러지지 않게 FlowRow.
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             InfoChip("검색 링크 ${result.links.size}", color = JiniColors.Mint)
             InfoChip("전체 ${result.fileCount}", color = JiniColors.OnDark)
             if (result.stats.contentsCollected > 0) {

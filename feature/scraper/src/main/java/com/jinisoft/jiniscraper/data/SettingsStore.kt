@@ -12,6 +12,25 @@ object ScrapeSettingsSpec {
         if (value in MAX_LINK_OPTIONS) value else DEFAULT_MAX_LINKS
 }
 
+/**
+ * v1.0.14: 결과를 메일로 보낼 때 쓰는 **받는 메일 주소** 규칙 (순수 로직 — 단위 테스트 가능).
+ *
+ * 안드로이드는 백그라운드 자동 발송을 허용하지 않으므로, 여기서는 주소만 보관하고
+ * 메일 앱의 작성 화면에 받는 사람·제목·본문을 미리 채워 열어 줍니다.
+ */
+object MailAddressSpec {
+
+    private val PATTERN = Regex("^[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,}$")
+
+    /** 앞뒤 공백·중간 공백·줄바꿈을 없앱니다. */
+    fun normalize(raw: String?): String = (raw ?: "").trim().replace(Regex("[\\r\\n\\t ]+"), "")
+
+    fun isValid(raw: String?): Boolean {
+        val value = normalize(raw)
+        return value.length in 3..254 && PATTERN.matches(value)
+    }
+}
+
 /** 화면 테마. 기본(라이트)과 다크 두 가지입니다. */
 enum class ThemeMode {
     LIGHT,
@@ -51,6 +70,25 @@ class SettingsStore(context: Context) {
 
     /** 화면 테마(기본값 다크 — 지금까지의 화면 그대로). */
     fun themeMode(): ThemeMode = ThemeMode.from(prefs.getString(KEY_THEME, null))
+
+    /**
+     * v1.0.14: 결과를 보낼 **받는 메일 주소**. 비어 있으면 아직 정하지 않은 것입니다.
+     * (1fichier 결과의 [메일] 단추가 처음 한 번 물어보고 여기에 저장합니다.)
+     */
+    fun mailAddress(): String = MailAddressSpec.normalize(prefs.getString(KEY_MAIL_TO, null))
+
+    /** 받는 메일 주소를 저장합니다. 형식이 맞지 않으면 아무 것도 바꾸지 않고 false. */
+    fun setMailAddress(value: String?): Boolean {
+        val clean = MailAddressSpec.normalize(value)
+        if (!MailAddressSpec.isValid(clean)) return false
+        prefs.edit().putString(KEY_MAIL_TO, clean).apply()
+        return true
+    }
+
+    /** 받는 메일 주소를 지웁니다. */
+    fun clearMailAddress() {
+        prefs.edit().remove(KEY_MAIL_TO).apply()
+    }
 
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString(KEY_THEME, mode.name).apply()
@@ -92,6 +130,7 @@ class SettingsStore(context: Context) {
         private const val KEY_FOLLOW_LINKS = "follow_search_links"
         private const val KEY_EXTERNAL_NETWORK = "external_network_allowed"
         private const val KEY_THEME = "theme_mode"
+        private const val KEY_MAIL_TO = "mail_to"
         private const val KEY_ADDRESS = "last_address"
         private const val KEY_KEYWORD = "last_keyword"
         private const val KEY_COUNT = "last_count"

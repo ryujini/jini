@@ -975,10 +975,10 @@ object Scripts {
      *     같은 영상에 대해 두 번 알리지 않습니다(광고가 끝난 것은 제외).
      *     유튜브는 한 페이지 안에서 영상만 바꾸는 경우가 많아, 1초마다 `<video>` 가 바뀌었는지
      *     보고 새 요소에 다시 걸어 줍니다.
-     *  2) **길게 누르기 메뉴**를 대기열 쪽으로 넘깁니다. [PEEK] 이 0.5초를 채웠을 때
-     *     `window.__csYtQueue.menu(url, title)` 을 불러 보고, true 를 돌려주면 미리보기 대신
-     *     앱이 "다음 순서로 재생 / 마지막으로 재생" 창을 띄웁니다. 유튜브 영상 링크가
-     *     아니면 false 를 돌려주어 예전처럼 미리보기가 뜹니다.
+     *  2) **길게 누르기 메뉴**를 대기열 쪽으로 넘깁니다. 영상 카드를 길게 누르면
+     *     `window.__csYtQueue.menu(url, title)` 을 불러 보고, true 를 돌려주면
+     *     앱이 "다음 순서로 재생 / 마지막으로 재생" 창을 띄웁니다.
+     *     (v1.0.14: 링크 미리보기 Peek 은 없앴습니다. 일반 링크 길게 누르기는 앱의 링크 메뉴가 받습니다.)
      */
     val YOUTUBE_QUEUE = """
 (function(){
@@ -1024,7 +1024,7 @@ object Scripts {
 
     /**
      * 누른 요소에서 영상 링크(<a>)를 찾습니다. 자기 자신·조상 → 카드 상자 순서.
-     * v2.3.3: PEEK(꾹 누르기 미리보기)도 이 함수를 씁니다.
+     * 유튜브 영상 카드의 길게 누르기 메뉴도 이 함수로 링크를 찾습니다.
      */
     function anchorOf(el){
       try{
@@ -2159,166 +2159,10 @@ html.jini-pip-root,body.jini-pip-root{overflow:hidden !important;background:#000
 })();
 """.trimIndent()
 
-    // ------------------------------------------------------------------ v2.0.0
+    // ------------------------------------------------------------------ v1.0.14
+    // 사용자 요구(2026-12-06): 링크 꾹 누르기 **미리보기(Peek) 를 없앴습니다.**
+    // (예전 [PEEK]·[PEEK_BLUR_ON]·[PEEK_BLUR_OFF] 스크립트 삭제)
+    // 이제 WebView 의 길게 누르기를 앱이 직접 받아(MainActivity.showLinkMenu) 둥근 카드 메뉴를 띄웁니다.
 
-    /**
-     * 링크를 꾹 누르면 뜨는 플로팅 미리보기(Peek) — 페이지 쪽 절반 (v2.1.0, 요청 2·3).
-     *
-     * 손가락을 링크 위에 올려 두면
-     *  - touchstart: window.CS.peekArmed() 로 "지금 링크를 누르고 있다"고 알려 줍니다.
-     *    (앱이 그동안 WebView 의 기본 길게 누르기 = 글자 선택을 막습니다)
-     *  - 0.5초: window.CS.peekStart(url, title) → 앱이 화면 가운데에 미리보기 카드를 띄웁니다.
-     *    (v2.3.0: 유튜브 영상 링크면 미리보기 대신 `window.__csYtQueue.menu` 가 대기열 메뉴를 엽니다)
-     *  - 3.0초까지 계속 누르고 있으면 window.CS.peekCommit(url) → 카드를 닫고 그 주소로 갑니다.
-     *  - 손을 떼거나(touchend/touchcancel) 20px 넘게 움직이면 window.CS.peekCancel() →
-     *    카드가 곧바로 사라집니다 (v2.0.0 처럼 남겨 두지 않습니다).
-     * 길게 누른 뒤에 오는 짧은 클릭은 한 번 막아, 링크가 그대로 열리지 않게 합니다.
-     */
-    val PEEK = """
-(function(){
-  try{
-    if(window.__csPeekReady) return;
-    window.__csPeekReady = true;
-    // v2.3.3: 400ms — 안드로이드 WebView 의 글자 선택(touchcancel)이 먼저 오기 전에 뜨도록 당겼습니다.
-    var START = 400, COMMIT = 3000, MOVE = 20;
-    var t1 = null, t2 = null, el = null, x0 = 0, y0 = 0, shown = false, fired = false;
-    var pendUrl = '', pendTitle = '';
-
-    /** v2.3.3: 지금 꾹 누른 링크가 유튜브 영상이면 대기열 메뉴를 엽니다(열었으면 true). */
-    function openQueue(){
-      try{
-        if(window.__csYtQueue && window.__csYtQueue.menu && window.__csYtQueue.menu(pendUrl, pendTitle)) return true;
-      }catch(e){}
-      return false;
-    }
-
-    function clearTimers(){
-      if(t1){ clearTimeout(t1); t1 = null; }
-      if(t2){ clearTimeout(t2); t2 = null; }
-    }
-    function anchorOf(t){
-      var from = t;
-      while(t && t.tagName && t.tagName !== 'A'){ t = t.parentElement; }
-      if(t && t.tagName === 'A') return t;
-      // v2.3.3: 유튜브 카드처럼 제목이 링크 바깥에 있어도 카드 안의 영상 링크를 찾습니다.
-      // (올라가다 null 이 되었으므로, 처음 누른 요소를 넘깁니다.)
-      try{
-        if(window.__csYtQueue && window.__csYtQueue.anchorOf) return window.__csYtQueue.anchorOf(from);
-      }catch(e){}
-      return null;
-    }
-    function isWeb(u){ return /^https?:/i.test(u || ''); }
-    // @JavascriptInterface 는 인수 개수가 정확히 맞아야 부를 수 있습니다.
-    function call0(name){
-      try{ if(window.CS && window.CS[name]) window.CS[name](); }catch(e){}
-    }
-    function call1(name, a){
-      try{ if(window.CS && window.CS[name]) window.CS[name](a); }catch(e){}
-    }
-    function call2(name, a, b){
-      try{ if(window.CS && window.CS[name]) window.CS[name](a, b); }catch(e){}
-    }
-    function reset(){
-      clearTimers();
-      el = null;
-      shown = false;
-      call0('peekDisarm');
-    }
-    function cancel(){
-      if(shown) call0('peekCancel');
-      reset();
-    }
-
-    document.addEventListener('touchstart', function(e){
-      if(e.touches && e.touches.length > 1){ cancel(); return; }
-      var a = anchorOf(e.target);
-      if(!a) return;
-      if(a.getAttribute('data-lp')) return;
-      var u = a.href || '';
-      if(!isWeb(u)) return;
-      clearTimers();
-      el = a; shown = false; fired = false;
-      var touch = e.touches && e.touches[0];
-      x0 = touch ? touch.clientX : 0;
-      y0 = touch ? touch.clientY : 0;
-      call0('peekArmed');
-      var title = (a.getAttribute('data-title') || a.getAttribute('aria-label') || a.textContent || '')
-        .replace(/\s+/g, ' ').replace(/^\s+|\s+$/g, '').slice(0, 120);
-      pendUrl = u; pendTitle = title;
-      /**
-       * v2.3.3: 꾹 누르기가 확정되었을 때 한 번만 합니다.
-       * 유튜브 영상 링크면 미리보기 대신 대기열 메뉴("다음 순서로 재생 / 마지막으로 재생")를 엽니다.
-       */
-      function fire(){
-        if(fired || !el) return;
-        fired = true;
-        if(openQueue()){
-          shown = false; el = null;
-          return;
-        }
-        shown = true;
-        call2('peekStart', u, title);
-      }
-      t1 = setTimeout(function(){ t1 = null; fire(); }, START);
-      t2 = setTimeout(function(){
-        t2 = null;
-        if(!el) return;
-        shown = false;
-        call1('peekCommit', u);
-        el = null;
-      }, COMMIT);
-    }, {passive:true});
-
-    document.addEventListener('touchmove', function(e){
-      if(!el && !shown) return;
-      var touch = e.touches && e.touches[0];
-      if(!touch) return;
-      var dx = touch.clientX - x0, dy = touch.clientY - y0;
-      if(dx * dx + dy * dy > MOVE * MOVE) cancel();
-    }, {passive:true});
-
-    document.addEventListener('touchend', function(){
-      // 손을 떼면 미리보기를 곧바로 닫습니다 (카드를 남겨 두지 않습니다).
-      if(shown) call0('peekCancel');
-      reset();
-    }, {passive:true});
-
-    document.addEventListener('touchcancel', function(){
-      // v2.3.3: 안드로이드가 글자 선택을 시작하며 touchcancel 을 보내면, 예전에는 타이머를
-      // 지워 버려 메뉴가 아예 안 떴습니다. 이제는 그 순간 **대기열 메뉴**를 확정해 띄웁니다.
-      // (유튜브가 아니면 예전처럼 아무 일도 하지 않고 조용히 정리합니다.)
-      if(!fired && !shown && el){
-        fired = true;
-        openQueue();
-      } else if(shown){
-        call0('peekCancel');
-      }
-      reset();
-    }, {passive:true});
-
-    document.addEventListener('click', function(e){
-      if(!fired) return;
-      fired = false;
-      e.preventDefault();
-      e.stopPropagation();
-    }, true);
-  }catch(e){}
-})();
-""".trimIndent()
-
-    /**
-     * 미리보기가 떠 있는 동안 원본 화면을 흐리게 (v2.1.0, 요청 3).
-     * Android 12 이상은 WebView 에 직접 블러(RenderEffect)를 걸고, Android 10~11 은 이 CSS 를 씁니다.
-     */
-    val PEEK_BLUR_ON = "(function(){try{var id='__cs_peek_blur';" +
-        "var css='html,body{-webkit-filter:blur(8px) !important;filter:blur(8px) !important;}';" +
-        "var st=document.getElementById(id);" +
-        "if(!st){st=document.createElement('style');st.id=id;" +
-        "(document.head||document.documentElement).appendChild(st);}" +
-        "if(st.textContent!==css)st.textContent=css;}catch(e){}})();"
-
-    /** 미리보기가 닫히면 블러를 곧바로 걷어 냅니다. */
-    val PEEK_BLUR_OFF = "(function(){try{var st=document.getElementById('__cs_peek_blur');" +
-        "if(st&&st.parentNode)st.parentNode.removeChild(st);}catch(e){}})();"
 
 }

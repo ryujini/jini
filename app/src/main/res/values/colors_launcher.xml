@@ -1,0 +1,4 @@
+<resources>
+    <!-- v1.0.14: 통합앱 런처 아이콘을 지니브라우저 아이콘과 같게 맞춥니다(흰 바탕 + 요정). -->
+    <color name="launcher_bg">#FFFFFF</color>
+</resources>

@@ -1,12 +1,15 @@
 package com.jinisoft.jiniscraper.ui
 
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -27,6 +30,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +46,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -56,6 +61,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jinisoft.jiniscraper.core.FilterMode
+import com.jinisoft.jiniscraper.data.KeywordHistoryStore
+import com.jinisoft.jiniscraper.data.MailAddressSpec
+import com.jinisoft.jiniscraper.data.SettingsStore
 import com.jinisoft.jiniscraper.fichier.FichierChips
 import com.jinisoft.jiniscraper.fichier.FichierFilter
 import com.jinisoft.jiniscraper.fichier.FichierGroup
@@ -117,9 +125,67 @@ fun FichierScreen(
     val running = state.phase == FichierPhase.RUNNING
     val visibleItems = FichierFilter.apply(state.items, filters, filterMode)
 
+    // v1.0.14: 받는 메일 주소 설정과 최근 검색어(기기 안 저장).
+    val settings = remember { SettingsStore(context) }
+    val keywordHistory = remember { KeywordHistoryStore(context) }
+    var recentKeywords by remember { mutableStateOf(keywordHistory.list()) }
+    var mailDialog by remember { mutableStateOf(false) }
+
     fun copy(text: String) {
         clipboard.setText(AnnotatedString(text))
         Toast.makeText(context, "복사했습니다", Toast.LENGTH_SHORT).show()
+    }
+
+    /** 검색을 시작하면서 그 검색어를 최근 검색어에 남깁니다(1탭 재선택용). */
+    fun startSearch() {
+        recentKeywords = keywordHistory.add(keyword)
+        onStart()
+    }
+
+    /**
+     * v1.0.14: 결과를 메일 앱으로 보냅니다. 안드로이드는 백그라운드 자동 발송을 허용하지 않으므로,
+     * 기본 메일 앱의 **작성 화면**에 받는 사람·제목·본문(주소 목록)을 미리 채워 열어 줍니다.
+     */
+    fun openMailApp(to: String) {
+        val subject = "지니스크랩 1fichier 주소 · " + keyword.ifBlank { "결과" }
+        val links = state.allLinks().joinToString("\n")
+        if (links.isBlank()) {
+            Toast.makeText(context, "보낼 주소가 없습니다", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val body = buildString {
+            appendLine("지니스크랩에서 찾은 1fichier 주소입니다.")
+            if (keyword.isNotBlank()) appendLine("검색어: " + keyword)
+            if (address.isNotBlank()) appendLine("주소: " + address)
+            appendLine()
+            appendLine(links)
+        }
+        val mailto = Uri.parse(
+            "mailto:" + Uri.encode(to) + "?subject=" + Uri.encode(subject) + "&body=" + Uri.encode(body)
+        )
+        val sendTo = Intent(Intent.ACTION_SENDTO, mailto)
+        try {
+            context.startActivity(sendTo)
+        } catch (t: Throwable) {
+            // mailto 를 받는 앱이 없으면 일반 공유 방식으로 한 번 더 시도합니다.
+            val fallback = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_EMAIL, arrayOf(to))
+                putExtra(Intent.EXTRA_SUBJECT, subject)
+                putExtra(Intent.EXTRA_TEXT, body)
+            }
+            try {
+                context.startActivity(Intent.createChooser(fallback, "메일로 보내기"))
+            } catch (t2: Throwable) {
+                Toast.makeText(context, "메일 앱을 열지 못했습니다", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    /** [메일] 단추 — 저장된 주소가 있으면 바로, 없으면 먼저 물어봅니다. */
+    fun startMail() {
+        val saved = settings.mailAddress()
+        if (MailAddressSpec.isValid(saved)) openMailApp(saved) else mailDialog = true
     }
 
     fun share() {
@@ -181,7 +247,10 @@ fun FichierScreen(
                     onCountChange = onCountChange,
                     running = running,
                     state = state,
-                    onStart = onStart,
+                    recentKeywords = recentKeywords,
+                    onPickKeyword = { picked -> onKeywordChange(picked) },
+                    onDeleteKeyword = { item -> recentKeywords = keywordHistory.remove(item) },
+                    onStart = { startSearch() },
                     onStop = onStop,
                 )
             }
@@ -192,6 +261,7 @@ fun FichierScreen(
                         state = state,
                         onCopyAll = { copy(state.allLinks().joinToString("\n")) },
                         onShare = { share() },
+                        onMail = { startMail() },
                         onClear = onClear,
                         onRetryManual = onRetryManual,
                         savedFavoriteAt = savedFavoriteAt,
@@ -258,6 +328,64 @@ fun FichierScreen(
             }
         }
     }
+
+    // v1.0.14: 받는 메일 주소가 저장되어 있지 않으면, [메일] 을 누를 때 한 번만 물어봅니다.
+    if (mailDialog) {
+        var input by remember { mutableStateOf(settings.mailAddress()) }
+        var error by remember { mutableStateOf<String?>(null) }
+        AlertDialog(
+            onDismissRequest = { mailDialog = false },
+            title = { Text("받는 메일 주소") },
+            text = {
+                Column {
+                    Text(
+                        text = "결과 주소를 보낼 메일 주소를 한 번만 넣어 주세요. " +
+                            "저장한 주소는 설정에서 바꿀 수 있고, 다음부터는 바로 메일 앱이 열립니다.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JiniColors.Muted,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = input,
+                        onValueChange = {
+                            input = it
+                            error = null
+                        },
+                        label = { Text("메일 주소") },
+                        placeholder = { Text("example@gmail.com") },
+                        singleLine = true,
+                        isError = error != null,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    error?.let { message ->
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            text = message,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = JiniColors.Danger,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val clean = MailAddressSpec.normalize(input)
+                    if (!settings.setMailAddress(clean)) {
+                        error = "메일 주소 형식이 올바르지 않습니다 (예: example@gmail.com)"
+                    } else {
+                        mailDialog = false
+                        openMailApp(clean)
+                    }
+                }) {
+                    Text("저장하고 메일 열기")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { mailDialog = false }) { Text("취소") }
+            },
+        )
+    }
 }
 
 @Composable
@@ -270,6 +398,9 @@ private fun InputCard(
     onCountChange: (String) -> Unit,
     running: Boolean,
     state: FichierState,
+    recentKeywords: List<String> = emptyList(),
+    onPickKeyword: (String) -> Unit = {},
+    onDeleteKeyword: (String) -> Unit = {},
     onStart: () -> Unit,
     onStop: () -> Unit,
 ) {
@@ -302,6 +433,13 @@ private fun InputCard(
                 enabled = !running,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
+            )
+            // v1.0.14: 이전에 검색한 검색어 — 한 번 누르면 입력칸에 바로 채워집니다.
+            RecentKeywordRow(
+                keywords = recentKeywords,
+                onPick = onPickKeyword,
+                onDelete = onDeleteKeyword,
+                enabled = !running,
             )
             Spacer(Modifier.height(8.dp))
             OutlinedTextField(
@@ -599,11 +737,13 @@ private fun SearchPageCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ProgressCard(
     state: FichierState,
     onCopyAll: () -> Unit,
     onShare: () -> Unit,
+    onMail: () -> Unit,
     onClear: () -> Unit,
     onRetryManual: () -> Unit,
     savedFavoriteAt: Long?,
@@ -688,18 +828,25 @@ private fun ProgressCard(
 
             if (state.items.isNotEmpty()) {
                 Spacer(Modifier.height(10.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                // v1.0.14: 칸이 좁으면 단추가 세로로 찌그러지지 않고 다음 줄로 내려가게 FlowRow 로 둡니다.
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     OutlinedButton(onClick = onCopyAll, shape = RoundedCornerShape(12.dp)) {
-                        Text("전체 복사")
+                        Text("전체 복사", maxLines = 1, softWrap = false)
                     }
-                    Spacer(Modifier.width(8.dp))
                     OutlinedButton(onClick = onShare, shape = RoundedCornerShape(12.dp)) {
-                        Text("공유")
+                        Text("공유", maxLines = 1, softWrap = false)
                     }
-                    Spacer(Modifier.weight(1f))
+                    // v1.0.14 (사용자 요구): 받는 메일 주소로 주소 목록을 메일 앱에 채워 보냅니다.
+                    OutlinedButton(onClick = onMail, shape = RoundedCornerShape(12.dp)) {
+                        Text("메일", maxLines = 1, softWrap = false)
+                    }
                     if (!state.isActive) {
                         TextButton(onClick = onClear) {
-                            Text("지우기", color = JiniColors.Muted)
+                            Text("지우기", color = JiniColors.Muted, maxLines = 1, softWrap = false)
                         }
                     }
                 }

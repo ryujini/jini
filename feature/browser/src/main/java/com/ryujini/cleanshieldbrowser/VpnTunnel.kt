@@ -103,6 +103,20 @@ object VpnTunnel {
      */
     const val DISCONNECT_WAIT_MS = 3_000L
 
+    /**
+     * v1.0.14 (알림·화면 상태 불일치 수정): 기기의 `tun` 이 올라온 것을 본 뒤, 이만큼 지나면
+     * 엔진의 `CONNECTED` 콜백을 놓쳤더라도 **연결됨**으로 확정합니다.
+     *
+     * OpenVPN 3 엔진은 서버 설정을 받아 `tun` 을 연(`ASSIGN_IP`) 뒤에 `CONNECTED` 를 알립니다.
+     * 그래서 우리가 연 tun 이 기기에 올라와 있는데 화면이 계속 `연결 중` 이라면, 그것은 엔진이
+     * 실제로는 붙었는데 상태 콜백만 앱까지 오지 않은 경우입니다(예전 수정에서 실제로 그랬습니다).
+     * 이 시간은 `tun` 이 열린 직후 서버가 설정을 거절하는 경우를 걸러 내기 위한 짧은 확인입니다.
+     */
+    const val TUN_CONFIRM_MS = 5_000L
+
+    /** `tun` 이 올라온 시각을 기억하는 열쇠(앱 프로세스가 죽었다 살아나도 이어 봅니다). */
+    const val PREF_TUN_UP_AT = "vpn_tun_up_at"
+
     /** 위 대기 중 다시 확인하는 간격. */
     private const val DISCONNECT_POLL_MS = 150L
 
@@ -158,6 +172,20 @@ object VpnTunnel {
     private var changedAt: Long = 0L
     private var attemptedAt: Long = 0L
 
+    /**
+     * v1.0.14: **이번 연결 시도**에서 엔진이 마지막으로 상태를 알려 준 시각(0 이면 아직 없음).
+     * 콜백이 끊긴 채로 오래 기다리는지 판단하는 데 씁니다.
+     */
+    @Volatile
+    private var lastEngineEventAt: Long = 0L
+
+    /**
+     * v1.0.14: 이번 시도에서 기기의 `tun` 이 올라온 것을 처음 본 시각(0 이면 아직).
+     * [PREF_TUN_UP_AT] 에도 적어 두어, 앱 프로세스가 다시 켜져도 이어서 판단합니다.
+     */
+    @Volatile
+    private var tunUpSince: Long = 0L
+
     private val listeners = ArrayList<(VpnPhase) -> Unit>()
 
     // ------------------------------------------------------------------ 권한
@@ -199,13 +227,16 @@ object VpnTunnel {
         generation++
         tearingDown = false
         lastLoggedState = null
+        lastEngineEventAt = 0L
+        tunUpSince = 0L
+        prefEdit(app).remove(PREF_TUN_UP_AT).apply()
         remember(app, server)
         setOn(app, true)
         markAttempt()
         problemText = null
         setPhase(app, VpnPhase.CONNECTING)
         return try {
-            bind(app)
+            bind(app, generation)
             OpenVPNService.startService(
                 app,
                 OpenVPNConfig(
@@ -257,15 +288,39 @@ object VpnTunnel {
     }
 
     /** 엔진에 붙어 상태 알림을 받습니다. 이미 붙어 있으면 다시 붙지 않습니다. */
-    private fun bind(context: Context) {
-        if (connection != null) return
-        val conn = OpenVPNConnection(context) { state -> onEngineState(context, state) }
+    private fun bind(context: Context, gen: Int) {
+        // v1.0.14: 이전 시도에서 만든 연결이 죽은 서비스에 매달려 있으면 `connection != null` 이라
+        // 새로 붙지 않고, 그 뒤로 엔진 상태 콜백을 **하나도 받지 못했습니다**(화면이 영원히 연결 중).
+        // 새 시도마다 반드시 새로 붙여 콜백 등록을 확실히 합니다.
+        connection?.let { old -> runCatching { old.clear() } }
+        connection = null
+        val conn = OpenVPNConnection(context) { state -> onEngineState(context, state, gen) }
         connection = conn
         // false: 엔진이 "처음엔 끊김"이라고 늘 같은 값을 주므로, 그 값으로 우리 상태를 덮지 않습니다.
         conn.bindService(false)
     }
 
-    private fun onEngineState(context: Context, state: ConnectionState) {
+    /**
+     * v1.0.14: 상태 콜백이 끊긴 것 같을 때 엔진에 다시 붙습니다(강제 종료·프로세스 정리 뒤).
+     * 우리가 만든 시간 제한으로 끊는 것이 아니라, **알림 경로만 다시 잇는** 것입니다.
+     */
+    fun rebind(context: Context?) {
+        if (context == null) return
+        val app = context.applicationContext
+        if (!isOn(app) || tearingDown) return
+        VpnLog.add("RESYNC", "엔진 상태 알림을 다시 연결합니다(앱이 받지 못한 상태를 이어 받음)")
+        bind(app, generation)
+    }
+
+    private fun onEngineState(context: Context, state: ConnectionState, gen: Int) {
+        // v1.0.14: 예전 시도(다른 세대)의 늦은 콜백은 이번 시도를 흔들지 않게 무시합니다.
+        // (다음 서버로 넘어간 직후 이전 서버의 DISCONNECTED 가 도착해 새 시도를 곧바로 실패로
+        //  만들던 문제를 막습니다.)
+        if (gen != generation) {
+            VpnLog.add("RESYNC", "이전 연결 세대의 상태 알림을 건너뛰었습니다 · " + state.name)
+            return
+        }
+        lastEngineEventAt = System.currentTimeMillis()
         // v2.3.3: 끊는 중에는 엔진의 늦은 콜백으로 상태를 바꾸지 않습니다(끊김/꺼짐 표시 유지).
         if (tearingDown) return
         // v2.3.2 (VPN 수정 2): 사용자가 끊었으면(켜 둔 값이 false) 엔진이 뒤늦게 보내는
@@ -339,6 +394,9 @@ object VpnTunnel {
         stopIpWatch()
         setOn(app, false)
         problemText = null
+        tunUpSince = 0L
+        lastEngineEventAt = 0L
+        prefEdit(app).remove(PREF_TUN_UP_AT).apply()
         val known = connection
         connection = null
         val gen = ++generation
@@ -460,7 +518,53 @@ object VpnTunnel {
             setPhase(context, VpnPhase.DISCONNECTED)
             return VpnPhase.DISCONNECTED
         }
+        // v1.0.14 (알림·화면 불일치 수정): 엔진의 `CONNECTED` 콜백을 놓쳤더라도, 우리가 연
+        // `tun` 이 기기에 올라와 있으면(=`ASSIGN_IP` 는 지나갔다는 뜻) 곧 **연결됨**입니다.
+        // 이 처리가 없으면 앱 프로세스가 다시 켜진 뒤 화면이 영원히 `연결 중` 에 머물렀습니다.
+        if (known == VpnPhase.CONNECTING || known == VpnPhase.RECONNECTING) {
+            if (hostVpnUp(context) == true) {
+                val since = rememberTunUp(context)
+                if (since > 0L && System.currentTimeMillis() - since >= TUN_CONFIRM_MS) {
+                    VpnLog.add(
+                        "CONNECTED",
+                        "기기의 tun 이 올라온 것을 확인 → 연결됨으로 확정(엔진 상태 알림을 놓친 경우)"
+                    )
+                    stopIpWatch()
+                    problemText = null
+                    setPhase(context, VpnPhase.CONNECTED)
+                    return VpnPhase.CONNECTED
+                }
+            } else {
+                // tun 이 내려갔으면 다시 기다릴 이유가 없습니다. 다음 시도·자동 전환이 이어 갑니다.
+                forgetTunUp(context)
+            }
+        }
         return known
+    }
+
+    /**
+     * v1.0.14: 이번 시도에서 `tun` 이 올라온 시각을 기억합니다(앱이 다시 켜져도 이어 봄).
+     * 이미 기억해 둔 값이 있으면 그것을 돌려줍니다.
+     */
+    private fun rememberTunUp(context: Context): Long {
+        val now = System.currentTimeMillis()
+        val remembered = tunUpSince.takeIf { it > 0L }
+            ?: prefsOf(context)?.getLong(PREF_TUN_UP_AT, 0L)?.takeIf { it > 0L }
+        if (remembered != null) {
+            tunUpSince = remembered
+            return remembered
+        }
+        tunUpSince = now
+        prefEdit(context).putLong(PREF_TUN_UP_AT, now).apply()
+        return now
+    }
+
+    /** tun 이 내려갔을 때 기억을 지웁니다. */
+    private fun forgetTunUp(context: Context) {
+        if (tunUpSince != 0L) tunUpSince = 0L
+        if (prefsOf(context)?.getLong(PREF_TUN_UP_AT, 0L) != 0L) {
+            prefEdit(context).remove(PREF_TUN_UP_AT).apply()
+        }
     }
 
     /** 설정 줄에 보여 줄 한 줄. */
@@ -487,6 +591,9 @@ object VpnTunnel {
         if (phase(context) != VpnPhase.ERROR) return null
         return problemText
     }
+
+    /** v1.0.14: 이번 시도에서 엔진이 상태를 알려 준 적이 있는지(콜백이 살아 있는지 판단용). */
+    fun engineEventAt(): Long = lastEngineEventAt
 
     fun markAttempt() {
         attemptedAt = System.currentTimeMillis()
@@ -618,4 +725,7 @@ object VpnTunnel {
 
     private fun prefEdit(context: Context) =
         context.getSharedPreferences(NetGate.PREFS, Context.MODE_PRIVATE).edit()
+
+    private fun prefsOf(context: Context?) =
+        context?.getSharedPreferences(NetGate.PREFS, Context.MODE_PRIVATE)
 }
