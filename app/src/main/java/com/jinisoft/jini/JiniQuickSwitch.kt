@@ -281,7 +281,7 @@ object JiniQuickSwitch {
         targets.add(
             Target(
                 name = "통합 홈",
-                note = "여덟 프로그램 한눈에 보기",
+                note = "아홉 프로그램 한눈에 보기",
                 iconKey = null,
                 launch = { Intent(activity, MainActivity::class.java) }
             )

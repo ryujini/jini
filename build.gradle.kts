@@ -4,4 +4,6 @@ plugins {
     id("com.android.application") version "8.5.2" apply false
     id("com.android.library") version "8.5.2" apply false
     id("org.jetbrains.kotlin.android") version "1.9.24" apply false
+    // :feature:agent 의 Room 코드 생성용(다른 모듈은 쓰지 않습니다).
+    id("com.google.devtools.ksp") version "1.9.24-1.0.20" apply false
 }

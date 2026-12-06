@@ -12,6 +12,7 @@ import com.jinisoft.jini.core.common.JiniFeatureRegistry
  *
  * v1.0.7: 사용자 요구로 지니포토(`feature:photo`)를 통합 앱에서 뻐습니다.
  * v1.0.13: 리니지1 스타일 2D RPG `지니졸라맨`(`feature:jolraman`)을 더했습니다.
+ * v1.0.15: 앱 사용·알림 습관을 기기 안에서 분석하는 `지니 에이전트`(`feature:agent`)를 더했습니다.
  *
  * 순서 = 홈 화면 카드 순서입니다.
  */
@@ -26,7 +27,8 @@ object JiniFeatureCatalog {
         com.ryujini.jakolivesubtitle.SubtitleFeatureEntry,
         com.ryujini.jinijanggi.JanggiFeatureEntry,
         com.jinisoft.jinibasket.BasketFeatureEntry,
-        com.jinisoft.jini.jolraman.JolramanFeatureEntry
+        com.jinisoft.jini.jolraman.JolramanFeatureEntry,
+        com.jinisoft.jini.agent.AgentFeatureEntry // 지니 에이전트(아홉 번째 카드)
     )
 
     /** 앱 시작 때 각 기능이 해 두어야 하는 준비. */

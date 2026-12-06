@@ -11,7 +11,8 @@ object JiniFeatureIcons {
     const val JANGGI = "janggi"
     const val BASKET = "basket"
     const val JOLRAMAN = "jolraman"
+    const val AGENT = "agent"
     const val UNKNOWN = "unknown"
 
-    val all = setOf(MEMO, BROWSER, PHOTO, SCRAPER, MEETING, SUBTITLE, JANGGI, BASKET, JOLRAMAN, UNKNOWN)
+    val all = setOf(MEMO, BROWSER, PHOTO, SCRAPER, MEETING, SUBTITLE, JANGGI, BASKET, JOLRAMAN, AGENT, UNKNOWN)
 }

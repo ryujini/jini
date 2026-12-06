@@ -13,9 +13,9 @@ class JiniFeatureCatalogTest {
     private val registry = JiniFeatureCatalog.registry
 
     @Test
-    fun `catalog has the eight programs in home order`() {
+    fun `catalog has the nine programs in home order`() {
         assertEquals(
-            listOf("memo", "browser", "scraper", "meeting", "subtitle", "janggi", "basket", "jolraman"),
+            listOf("memo", "browser", "scraper", "meeting", "subtitle", "janggi", "basket", "jolraman", "agent"),
             registry.ids
         )
     }
@@ -40,8 +40,8 @@ class JiniFeatureCatalogTest {
     fun `browser and subtitle are limited to android 10 and later`() {
         val limited = registry.features.filter { it.requiredApiLevel > 26 }.map { it.id }
         assertEquals(listOf("browser", "subtitle"), limited)
-        assertEquals(8, registry.available(34).size)
-        assertEquals(6, registry.available(28).size)
+        assertEquals(9, registry.available(34).size)
+        assertEquals(7, registry.available(28).size)
     }
 
     @Test

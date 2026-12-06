@@ -112,6 +112,7 @@ dependencies {
     implementation(project(":feature:janggi"))
     implementation(project(":feature:basket"))
     implementation(project(":feature:jolraman"))
+    implementation(project(":feature:agent"))
 
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.activity:activity-compose:1.9.0")
