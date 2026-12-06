@@ -1309,6 +1309,11 @@ fun DrawScope.drawMonster(
             // 발밑 어둠
             drawOval(Color(0x66A040FF), Offset(cx - size * 0.34f, groundY - size * 0.06f), Size(size * 0.68f, size * 0.14f), style = Stroke(size * 0.02f))
         }
+        else -> {
+            // 새로 추가된 몬스터(고블린·늑대·마룡)의 도형 대체 그림.
+            drawOval(base ?: Color(0xFF6A5A7A), Offset(cx - size * 0.26f, groundY - bodyH * 0.62f), Size(size * 0.52f, bodyH * 0.66f))
+            drawCircle(base ?: Color(0xFF8A7A9A), size * 0.15f, Offset(cx, groundY - bodyH * 0.82f))
+        }
     }
 }
 
@@ -1332,6 +1337,7 @@ private fun DrawScope.drawRoundRectBody(cx: Float, hipY: Float, w: Float, h: Flo
 fun DrawScope.drawNpc(role: NpcRole, cx: Float, groundY: Float, size: Float, phase: Float) {
     val body = Color(0xFFD9CDB8)
     val accent = when (role) {
+        NpcRole.TELEPORTER -> Color(0xFF4C6FD0)
         NpcRole.SHOP -> Color(0xFFC98B3A)
         NpcRole.WAREHOUSE -> Color(0xFF6A8FA8)
         NpcRole.BLACKSMITH -> Color(0xFF8A5A3A)
@@ -1360,6 +1366,12 @@ fun DrawScope.drawNpc(role: NpcRole, cx: Float, groundY: Float, size: Float, pha
         }
         NpcRole.WAREHOUSE -> {
             drawRect(Color(0xFF7A5A3A), Offset(cx - h * 0.24f, shoulder.y + h * 0.12f), Size(h * 0.19f, h * 0.17f))
+        }
+        NpcRole.TELEPORTER -> {
+            // 지팡이 + 발밑 푸른 빛
+            drawLine(Color(0xFF6A4A2A), Offset(cx + h * 0.18f, shoulder.y + h * 0.26f), Offset(cx + h * 0.28f, shoulder.y - h * 0.28f), h * 0.045f)
+            drawCircle(Color(0xAA8FD0FF), h * 0.07f, Offset(cx + h * 0.28f, shoulder.y - h * 0.32f))
+            drawOval(Color(0x554C8FE0), Offset(cx - h * 0.22f, groundY - h * 0.05f), Size(h * 0.44f, h * 0.12f))
         }
         NpcRole.BLACKSMITH -> {
             // 망치 + 앞치마

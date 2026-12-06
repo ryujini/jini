@@ -1,6 +1,7 @@
 package com.jinisoft.jini.jolraman.ui
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
@@ -36,6 +38,8 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
@@ -53,6 +57,8 @@ import com.jinisoft.jini.jolraman.engine.ItemCatalog
 import com.jinisoft.jini.jolraman.engine.Items
 import com.jinisoft.jini.jolraman.engine.LogTone
 import com.jinisoft.jini.jolraman.engine.Progression
+import com.jinisoft.jini.jolraman.engine.SkillKind
+import com.jinisoft.jini.jolraman.engine.Skills
 import com.jinisoft.jini.jolraman.engine.Tendency
 import com.jinisoft.jini.jolraman.engine.Zones
 import kotlin.math.PI
@@ -99,120 +105,19 @@ fun GameButton(
 }
 
 /**
- * 위쪽 상태 막대(시안의 MMORPG HUD).
- *
- * 왼쪽: 블랙 펄 초상화 + 레벨 / 가운데: 이름·성향·HP·MP / 오른쪽: 아데나·전투력.
- * 그 아래에 경험치와 사운드·진동 토글, 상점·가방·강화·상태·설정·나가기 버튼.
+ * 좌측 상단(가로 모드): 블랙 펄 초상화 + 레벨/HP/MP/EXP + 전투력.
+ * 그 아래 [QuestBanner] 가 메인 퀘스트를 따라다닙니다.
  */
 @Composable
-fun TopHud(
-    state: GameState,
-    soundOn: Boolean,
-    hapticsOn: Boolean,
-    onToggleSound: () -> Unit,
-    onToggleHaptic: () -> Unit,
-    onOpenShop: () -> Unit,
-    onOpenInventory: () -> Unit,
-    onOpenEnhance: () -> Unit,
-    onOpenStats: () -> Unit,
-    onOpenHelp: () -> Unit,
-    onExit: () -> Unit
-) {
-    val player = state.player
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(listOf(Color(0xCC07070A), Color(0x5507070A), Color.Transparent))
-            )
-            .padding(horizontal = 8.dp, vertical = 4.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            // 초상화 + 레벨
-            Box(contentAlignment = Alignment.BottomCenter) {
-                Portrait(player.job)
-                Text(
-                    "Lv.${player.level}",
-                    color = HudColors.Gold,
-                    fontSize = 9.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .background(Color(0xCC0B0B09), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 4.dp, vertical = 0.dp)
-                )
-            }
-            Spacer(Modifier.width(7.dp))
-            Column(Modifier.weight(1f)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(
-                        player.name,
-                        color = GameColors.tendency(state.tendency()),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(player.job.korean, color = HudColors.Muted, fontSize = 10.sp)
-                    Spacer(Modifier.width(4.dp))
-                    Text(state.tendency().korean, color = GameColors.tendency(state.tendency()).copy(alpha = 0.9f), fontSize = 9.sp)
-                }
-                Spacer(Modifier.height(2.dp))
-                HudBar(player.hpRatio(), "${player.hp}/${player.maxHp()}", GameColors.HpGreen, 0.34f)
-                Spacer(Modifier.height(2.dp))
-                HudBar(player.mpRatio(), "${player.mp}/${player.maxMp()}", GameColors.MpBlue, 0.26f)
-            }
-            Spacer(Modifier.width(6.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    // 금화 아이콘
-                    Canvas(Modifier.size(11.dp)) {
-                        drawCircle(Color(0xFFE8B93A), radius = size.minDimension * 0.48f)
-                        drawCircle(Color(0xFFFFE07A), radius = size.minDimension * 0.32f)
-                    }
-                    Spacer(Modifier.width(3.dp))
-                    Text("${player.adena}", color = HudColors.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                }
-                Text("전투력 ${CombatPower.of(player, state.equipment)}", color = Color(0xFFFFB86B), fontSize = 9.sp)
-                Text(state.zone.name, color = HudColors.Muted, fontSize = 8.sp, maxLines = 1)
-            }
-        }
-        Spacer(Modifier.height(3.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            val need = Progression.expToNext(player.level)
-            Text(
-                "EXP ${(player.exp * 100 / need.coerceAtLeast(1)).coerceIn(0, 100)}%",
-                color = HudColors.Muted, fontSize = 9.sp
-            )
-            Spacer(Modifier.width(5.dp))
-            Box(Modifier.weight(1f)) {
-                HudBar((player.exp.toFloat() / need).coerceIn(0f, 1f), "", GameColors.ExpYellow, 0.12f)
-            }
-            Spacer(Modifier.width(5.dp))
-            ToggleChip(if (soundOn) "♪ 소리" else "♪ 끔", soundOn, onToggleSound)
-            Spacer(Modifier.width(4.dp))
-            ToggleChip(if (hapticsOn) "진동" else "진동 끔", hapticsOn, onToggleHaptic)
-        }
-        Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            GameButton("상점", onOpenShop, Modifier.weight(1f))
-            GameButton("가방", onOpenInventory, Modifier.weight(1f))
-            GameButton("강화", onOpenEnhance, Modifier.weight(1f))
-            GameButton("상태", onOpenStats, Modifier.weight(1f))
-            GameButton("설정", onOpenHelp, Modifier.weight(1f))
-            GameButton("나가기", onExit, Modifier.weight(1f), accent = HudColors.Muted)
-        }
-    }
-}
-
-/**
- * 좌측 상단(가로 모드): 블랙 펄 초상화 + 레벨/HP/MP + 전투력.
- */
-@Composable
-fun PlayerCard(state: GameState) {
+fun PlayerCard(state: GameState, assets: GameAssets) {
+    assets.version.intValue
     val player = state.player
     val need = Progression.expToNext(player.level)
+    val compact = LocalConfiguration.current.screenWidthDp < 720
+    val portrait = if (compact) 44.dp else 50.dp
     Column(
         Modifier
-            .width(238.dp)
+            .width(if (compact) 212.dp else 236.dp)
             .clip(RoundedCornerShape(12.dp))
             .background(
                 Brush.verticalGradient(listOf(Color(0xD9100E0B), Color(0x88100E0B), Color(0x33000000)))
@@ -222,7 +127,7 @@ fun PlayerCard(state: GameState) {
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(contentAlignment = Alignment.BottomCenter) {
-                Portrait(player.job, 44.dp)
+                Portrait(player.job, assets, portrait)
                 Text(
                     "Lv.${player.level}",
                     color = HudColors.Gold,
@@ -245,8 +150,6 @@ fun PlayerCard(state: GameState) {
                     )
                     Spacer(Modifier.width(4.dp))
                     Text(player.job.korean, color = HudColors.Muted, fontSize = 9.sp)
-                    Spacer(Modifier.width(4.dp))
-                    Text(state.tendency().korean, color = GameColors.tendency(state.tendency()).copy(alpha = 0.9f), fontSize = 9.sp)
                 }
                 Spacer(Modifier.height(2.dp))
                 HudBar(player.hpRatio(), "${player.hp}/${player.maxHp()}", GameColors.HpGreen, 0.40f)
@@ -268,11 +171,72 @@ fun PlayerCard(state: GameState) {
 }
 
 /**
- * 우측 상단(가로 모드): 아데나 + 상점·가방·강화·상태·설정·나가기 + 소리·진동 + 미니맵.
+ * 메인 퀘스트 추적 배너(시안 2·3번 왼쪽의 `! 메인 퀘스트`).
+ * 목표를 채우면 `보상 받기` 가 금빛으로 켜집니다.
  */
 @Composable
-fun MenuPanel(
+fun QuestBanner(state: GameState, onClaim: () -> Unit) {
+    val quest = state.questLog.current
+    val compact = LocalConfiguration.current.screenWidthDp < 720
+    Column(
+        Modifier
+            .padding(top = 5.dp)
+            .width(if (compact) 212.dp else 236.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(Color(0xB3120F0B))
+            .border(1.dp, Color(0x55E8C97A), RoundedCornerShape(10.dp))
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Text(
+            if (quest == null) "✦ 메인 퀘스트" else "! 메인 퀘스트",
+            color = Color(0xFFFFD75E), fontSize = 10.sp, fontWeight = FontWeight.Bold
+        )
+        if (quest == null) {
+            Text("모든 메인 퀘스트를 마쳤습니다", color = HudColors.Text, fontSize = 10.sp)
+            return@Column
+        }
+        Text(quest.title, color = HudColors.Text, fontSize = 11.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(
+            "- ${quest.summary} (${quest.progressText(state.questLog.progress)})",
+            color = if (state.questLog.claimable) Color(0xFF9BE08A) else HudColors.Muted,
+            fontSize = 9.sp,
+            maxLines = 1
+        )
+        Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(5.dp)
+                .clip(RoundedCornerShape(3.dp))
+                .background(Color(0xCC1A1712))
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth((state.questLog.progress.toFloat() / quest.goal.coerceAtLeast(1)).coerceIn(0f, 1f))
+                    .height(5.dp)
+                    .background(Brush.horizontalGradient(listOf(Color(0xFF7FCB6A), Color(0xFFD6F08A))))
+            )
+        }
+        if (state.questLog.claimable) {
+            Spacer(Modifier.height(4.dp))
+            GameButton(
+                label = "보상 받기 · ${quest.rewardText()}",
+                onClick = onClaim,
+                accent = Color(0xFFFFD75E),
+                filled = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+}
+
+/**
+ * 우측 상단: 아데나 + 소리·진동 + 상점·가방·강화·퀘스트·설정 아이콘 줄 + 미니맵.
+ */
+@Composable
+fun MenuBar(
     state: GameState,
+    assets: GameAssets,
     soundOn: Boolean,
     hapticsOn: Boolean,
     onToggleSound: () -> Unit,
@@ -280,7 +244,7 @@ fun MenuPanel(
     onOpenShop: () -> Unit,
     onOpenInventory: () -> Unit,
     onOpenEnhance: () -> Unit,
-    onOpenStats: () -> Unit,
+    onOpenQuest: () -> Unit,
     onOpenHelp: () -> Unit,
     onExit: () -> Unit
 ) {
@@ -301,67 +265,95 @@ fun MenuPanel(
                 Spacer(Modifier.width(4.dp))
                 Text("${state.player.adena}", color = HudColors.Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
             }
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(4.dp))
             ToggleChip(if (soundOn) "♪" else "♪×", soundOn, onToggleSound)
             Spacer(Modifier.width(3.dp))
             ToggleChip("진동", hapticsOn, onToggleHaptic)
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.width(4.dp))
             GameButton("나가기", onExit, accent = HudColors.Muted)
         }
         Spacer(Modifier.height(4.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            GameButton("상점", onOpenShop)
-            GameButton("가방", onOpenInventory)
-            GameButton("강화", onOpenEnhance)
-            GameButton("상태", onOpenStats)
-            GameButton("설정", onOpenHelp)
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            HudIconButton(assets, AssetMap.SHOP, "상점", onOpenShop)
+            HudIconButton(assets, AssetMap.BAG, "가방", onOpenInventory)
+            HudIconButton(assets, AssetMap.ENHANCE, "강화", onOpenEnhance)
+            HudIconButton(assets, AssetMap.QUEST, "퀘스트", onOpenQuest)
+            HudIconButton(assets, AssetMap.SETTINGS, "설정", onOpenHelp)
         }
         Spacer(Modifier.height(5.dp))
         MiniMap(state)
     }
 }
 
-/** 블랙 펄 졸라맨 초상화(붉은 망토 + 금테). */
+/** 아이콘 그림 + 아래 이름표로 된 작은 HUD 버튼. */
 @Composable
-private fun Portrait(job: com.jinisoft.jini.jolraman.engine.Job, box: Dp = 46.dp) {
-    Canvas(
+fun HudIconButton(assets: GameAssets, path: String, label: String, onClick: () -> Unit) {
+    assets.version.intValue
+    val compact = LocalConfiguration.current.screenWidthDp < 720
+    val box = if (compact) 34.dp else 40.dp
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(box)
+                .clip(RoundedCornerShape(9.dp))
+                .background(Color(0xC4120F0B))
+                .border(1.dp, HudColors.PanelLine, RoundedCornerShape(9.dp))
+                .clickable { onClick() }
+                .padding(3.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            AssetPicture(assets, path, Modifier.fillMaxWidth(), label)
+        }
+        Text(label, color = HudColors.Muted, fontSize = 7.sp, maxLines = 1)
+    }
+}
+
+/** 에셋 그림 한 장(아직 풀리지 않았으면 빈 자리). */
+@Composable
+fun AssetPicture(assets: GameAssets, path: String, modifier: Modifier = Modifier, label: String = "") {
+    assets.version.intValue
+    val image = assets.get(path)
+    if (image != null) {
+        Image(
+            bitmap = image,
+            contentDescription = label,
+            modifier = modifier,
+            contentScale = ContentScale.Fit
+        )
+    } else {
+        Box(modifier)
+    }
+}
+
+/** 블랙 펄 졸라맨 초상화(직업별 스프라이트 + 금테). */
+@Composable
+private fun Portrait(job: com.jinisoft.jini.jolraman.engine.Job, assets: GameAssets, box: Dp = 46.dp) {
+    assets.version.intValue
+    val image = assets.get(AssetMap.hero(job))
+    Box(
         Modifier
             .size(box)
             .clip(RoundedCornerShape(10.dp))
-    ) {
-        // 배경
-        drawRect(
-            Brush.verticalGradient(
-                listOf(GameColors.job(job).copy(alpha = 0.35f), Color(0xFF0B0B12))
+            .background(
+                Brush.verticalGradient(
+                    listOf(GameColors.job(job).copy(alpha = 0.38f), Color(0xFF0B0B12))
+                )
             )
-        )
-        val cx = size.width / 2f
-        val cy = size.height * 0.42f
-        val r = size.minDimension * 0.27f
-        // 어깨·망토
-        val cape = Path().apply {
-            moveTo(cx - size.width * 0.34f, size.height)
-            lineTo(cx - size.width * 0.16f, cy + r * 1.15f)
-            lineTo(cx + size.width * 0.16f, cy + r * 1.15f)
-            lineTo(cx + size.width * 0.34f, size.height)
-            close()
+            .border(2.dp, HudColors.Gold.copy(alpha = 0.85f), RoundedCornerShape(10.dp)),
+        contentAlignment = Alignment.Center
+    ) {
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize().padding(2.dp),
+                contentScale = ContentScale.Fit
+            )
+        } else {
+            Canvas(Modifier.fillMaxSize()) {
+                drawPearlHead(Offset(size.width / 2f, size.height * 0.42f), size.minDimension * 0.30f)
+            }
         }
-        drawPath(cape, GameColors.cape(job))
-        drawPath(cape, Color(0x44FFFFFF), style = Stroke(size.width * 0.015f))
-        // 목·어깨선
-        drawLine(Color(0xFFE9E4DA), Offset(cx - r * 0.5f, cy + r * 1.25f), Offset(cx + r * 0.5f, cy + r * 1.25f), size.width * 0.05f, StrokeCap.Round)
-        // 머리(블랙 펄)
-        drawPearlHead(Offset(cx, cy), r)
-        // 직업 표시(작은 보석)
-        drawCircle(GameColors.job(job), size.width * 0.045f, Offset(size.width * 0.85f, size.height * 0.15f))
-        // 금테
-        drawRoundRect(
-            color = HudColors.Gold.copy(alpha = 0.85f),
-            topLeft = Offset(1f, 1f),
-            size = Size(size.width - 2f, size.height - 2f),
-            cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.width * 0.18f),
-            style = Stroke(size.width * 0.035f)
-        )
     }
 }
 
@@ -488,19 +480,27 @@ fun MiniMap(state: GameState, modifier: Modifier = Modifier) {
         }
         drawPath(arrow, Color(0xFFFFD75E))
         drawCircle(Color(0x66FFD75E), 7f, Offset(px, py), style = Stroke(1.2f))
-        // 제목
+        // 제목 + 좌표(시안처럼 미니맵 아래에 현재 위치를 적습니다)
         val title = measurer.measure(
             AnnotatedString(zone.name),
             TextStyle(color = Color(0xFFFFE9B0), fontSize = 8.sp, fontWeight = FontWeight.Bold)
         )
         drawText(title, topLeft = Offset(padX, size.height * 0.045f))
+        val coords = measurer.measure(
+            AnnotatedString("(${state.px.toInt()}, ${state.py.toInt()})"),
+            TextStyle(color = Color(0xFFB8D8FF), fontSize = 7.sp)
+        )
+        drawText(
+            coords,
+            topLeft = Offset(size.width - padX - coords.size.width, size.height - coords.size.height - size.height * 0.02f)
+        )
     }
 }
 
-/** 최근 로그 4줄. */
+/** 최근 전투·획득 로그(기본 4줄, 좁은 화면은 2줄). */
 @Composable
-fun LogStrip(state: GameState, modifier: Modifier = Modifier) {
-    val entries = state.log.takeLast(4)
+fun LogStrip(state: GameState, modifier: Modifier = Modifier, lines: Int = 4) {
+    val entries = state.log.takeLast(lines)
     Column(modifier.fillMaxWidth().padding(horizontal = 10.dp)) {
         for (entry in entries) {
             val color = when (entry.tone) {
@@ -585,148 +585,231 @@ fun Joystick(
 }
 
 /**
- * 오른쪽 아래: 시안처럼 큰 검 공격 버튼 + 주변 부채꼴 스킬 버튼.
+ * 오른쪽 아래: 시안 2·3번의 전투 조작부.
+ *
+ * 큰 검 공격 버튼(누르고 있는 동안 계속 공격) + 부채꼴 스킬 3개(쿨타임·MP 표시)
+ * + 물약 2개(수량 배지) + 자동전투 토글.
  */
 @Composable
-fun ActionCluster(
+fun BattleCommand(
+    state: GameState,
+    assets: GameAssets,
     onAttackPress: () -> Unit,
     onAttackRelease: () -> Unit,
-    onFireball: () -> Unit,
-    onHeal: () -> Unit,
-    onPotion: () -> Unit,
+    onSkill: (SkillKind) -> Unit,
+    onPotion: (String) -> Unit,
+    onToggleAuto: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier.size(212.dp)) {
-        // 큰 공격 버튼(검)
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .size(104.dp)
-                .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        listOf(Color(0xFFD8AE4A), Color(0xCC8A5A1A), Color(0xCC120F0B))
-                    )
+    val compact = LocalConfiguration.current.screenWidthDp < 720
+    Row(modifier, verticalAlignment = Alignment.Bottom) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            AutoToggle(state.autoHunt, onToggleAuto)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                PotionButton(
+                    assets = assets,
+                    icon = AssetMap.POTION_RED,
+                    label = "빨간 물약",
+                    count = state.inventory.countOf(Items.RED_POTION),
+                    onClick = { onPotion(Items.RED_POTION) }
                 )
-                .border(2.5.dp, Color(0xFFE8C97A), CircleShape)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            onAttackPress()
-                            tryAwaitRelease()
-                            onAttackRelease()
-                        }
-                    )
-                }
-        ) {
-            Canvas(Modifier.matchParentSize().padding(10.dp)) {
-                // 검
-                val cx = size.width / 2
-                val cy = size.height / 2
-                val len = size.minDimension * 0.40f
-                val blade = Path().apply {
-                    moveTo(cx + len * 0.42f, cy - len * 0.42f)
-                    lineTo(cx + len * 0.62f, cy - len * 0.62f)
-                    lineTo(cx - len * 0.42f, cy + len * 0.42f)
-                    lineTo(cx - len * 0.58f, cy + len * 0.40f)
-                    close()
-                }
-                drawPath(blade, Color(0xFF9AE8FF).copy(alpha = 0.35f))
-                drawPath(blade, Color(0xFFE8FBFF))
-                drawLine(Color(0xFFFFFFFF), Offset(cx + len * 0.10f, cy - len * 0.10f), Offset(cx + len * 0.55f, cy - len * 0.55f), size.minDimension * 0.03f)
-                // 가드
-                drawLine(Color(0xFFE8C97A), Offset(cx - len * 0.58f, cy + len * 0.14f), Offset(cx - len * 0.14f, cy + len * 0.58f), size.minDimension * 0.055f, StrokeCap.Round)
-                // 손잡이
-                drawLine(Color(0xFF5A3A1E), Offset(cx - len * 0.44f, cy + len * 0.44f), Offset(cx - len * 0.60f, cy + len * 0.60f), size.minDimension * 0.075f, StrokeCap.Round)
-                drawCircle(Color(0xFFE8C97A), size.minDimension * 0.045f, Offset(cx - len * 0.62f, cy + len * 0.62f))
+                PotionButton(
+                    assets = assets,
+                    icon = AssetMap.POTION_BLUE,
+                    label = "파란 물약",
+                    count = state.inventory.countOf(Items.GREEN_POTION),
+                    onClick = { onPotion(Items.GREEN_POTION) }
+                )
             }
-            Text(
-                "공격",
-                color = HudColors.Text,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 6.dp)
-            )
         }
-        // 부채꼴 스킬 버튼
-        CircleButton("🔥\n파볼", Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = 6.dp), Color(0xFFE07A3A), onFireball)
-        CircleButton("✚\n힐", Modifier.align(Alignment.CenterEnd).offset(x = (-56).dp, y = (-34).dp), Color(0xFF4C9A6A), onHeal)
-        CircleButton("🧪\n물약", Modifier.align(Alignment.BottomStart).offset(x = (-4).dp, y = (-6).dp), Color(0xFFB23A32), onPotion)
-    }
-}
-
-@Composable
-private fun CircleButton(label: String, modifier: Modifier, color: Color, onClick: () -> Unit) {
-    Box(
-        modifier = modifier
-            .size(58.dp)
-            .clip(CircleShape)
-            .background(
-                Brush.radialGradient(listOf(color.copy(alpha = 0.55f), Color(0xCC120F0B)))
+        Spacer(Modifier.width(6.dp))
+        Box(Modifier.size(if (compact) 178.dp else 200.dp)) {
+            SkillButton(
+                state = state,
+                assets = assets,
+                kind = SkillKind.POWER_SLASH,
+                size = if (compact) 50.dp else 54.dp,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = 4.dp, y = 4.dp),
+                onClick = { onSkill(SkillKind.POWER_SLASH) }
             )
-            .border(1.5.dp, color, CircleShape)
-            .clickable { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        Text(label, color = HudColors.Text, fontSize = 10.sp, textAlign = TextAlign.Center, lineHeight = 12.sp)
-    }
-}
-
-/** 아래 퀵슬롯 6칸. */
-@Composable
-fun QuickSlots(state: GameState, autoHunt: Boolean, onUse: (Int) -> Unit, onToggleAuto: () -> Unit) {
-    val slots = listOf(
-        Triple(Items.RED_POTION, "빨간\n물약", Color(0xFFD24B3E)),
-        Triple(Items.GREEN_POTION, "초록\n물약", Color(0xFF6FBF5A)),
-        Triple(Items.RETURN_SCROLL, "귀환\n주문서", Color(0xFF7FB4FF)),
-        Triple(Items.TELEPORT_SCROLL, "순간\n이동", Color(0xFF9C8CE8)),
-        Triple("", "파이어볼", Color(0xFFE07A3A)),
-        Triple("", "힐", Color(0xFF6ED08A))
-    )
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        GameButton(
-            label = if (autoHunt) "자동 ON" else "자동 OFF",
-            onClick = onToggleAuto,
-            accent = if (autoHunt) Color(0xFF6ED08A) else HudColors.Muted,
-            filled = autoHunt,
-            modifier = Modifier.width(66.dp)
-        )
-        for ((index, slot) in slots.withIndex()) {
-            val (itemId, label, color) = slot
-            val count = if (itemId.isBlank()) -1 else state.inventory.countOf(itemId)
-            val enabled = itemId.isBlank() || count > 0
+            SkillButton(
+                state = state,
+                assets = assets,
+                kind = SkillKind.ICE_SPEAR,
+                size = if (compact) 50.dp else 54.dp,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-54).dp, y = 40.dp),
+                onClick = { onSkill(SkillKind.ICE_SPEAR) }
+            )
+            SkillButton(
+                state = state,
+                assets = assets,
+                kind = SkillKind.HEALING,
+                size = if (compact) 50.dp else 54.dp,
+                modifier = Modifier.align(Alignment.TopEnd).offset(x = (-102).dp, y = 88.dp),
+                onClick = { onSkill(SkillKind.HEALING) }
+            )
+            // 큰 검 공격 버튼
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    .height(42.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xAA120F0B))
-                    .border(1.dp, color.copy(alpha = if (enabled) 0.7f else 0.2f), RoundedCornerShape(8.dp))
-                    .clickable(enabled = enabled) { onUse(index) },
+                    .align(Alignment.BottomEnd)
+                    .size(if (compact) 88.dp else 98.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.radialGradient(
+                            listOf(Color(0xFFE8C97A), Color(0xCC8A5A1A), Color(0xCC120F0B))
+                        )
+                    )
+                    .border(2.5.dp, Color(0xFFE8C97A), CircleShape)
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onPress = {
+                                onAttackPress()
+                                tryAwaitRelease()
+                                onAttackRelease()
+                            }
+                        )
+                    },
                 contentAlignment = Alignment.Center
             ) {
+                AssetPicture(assets, AssetMap.ATTACK, Modifier.fillMaxSize().padding(10.dp), "공격")
                 Text(
-                    label,
-                    color = if (enabled) HudColors.Text else HudColors.Muted.copy(alpha = 0.4f),
-                    fontSize = 8.sp,
-                    textAlign = TextAlign.Center,
-                    lineHeight = 9.sp
+                    "공격",
+                    color = HudColors.Text,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 5.dp)
                 )
-                if (count > 0) {
-                    Text(
-                        "$count",
-                        color = HudColors.Gold,
-                        fontSize = 8.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.align(Alignment.TopEnd).padding(end = 3.dp, top = 1.dp)
-                    )
-                }
             }
         }
+    }
+}
+
+/** 스킬 버튼: 아이콘 + 쿨타임 어두운 부채꼴 + 남은 초 + MP 소모량. */
+@Composable
+private fun SkillButton(
+    state: GameState,
+    assets: GameAssets,
+    kind: SkillKind,
+    size: Dp,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    val remaining = state.skillRemaining(kind)
+    val ratio = state.skillRatio(kind)
+    val unlocked = Skills.unlocked(kind, state.player.level)
+    val enoughMp = state.player.mp >= kind.mpCost
+    val ready = remaining <= 0L && enoughMp && unlocked
+    Box(modifier.size(size)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Brush.radialGradient(listOf(Color(0xCC2A1B3E), Color(0xDD0B0B12))))
+                .border(
+                    1.5.dp,
+                    when {
+                        !unlocked -> Color(0x556A6A8A)
+                        ready -> Color(0xFFB48CFF)
+                        else -> Color(0x666A6A8A)
+                    },
+                    CircleShape
+                )
+                .clickable { onClick() }
+                .padding(5.dp)
+        ) {
+            AssetPicture(assets, kind.icon, Modifier.fillMaxSize(), kind.korean)
+        }
+        if (ratio > 0f) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawArc(
+                    color = Color(0xB3000000),
+                    startAngle = -90f,
+                    sweepAngle = 360f * ratio,
+                    useCenter = true
+                )
+            }
+            Text(
+                "${((remaining + 999) / 1000)}",
+                color = Color.White,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        if (!unlocked) {
+            Text(
+                "Lv.${if (kind == SkillKind.ICE_SPEAR) 3 else 2}",
+                color = HudColors.Muted,
+                fontSize = 9.sp,
+                modifier = Modifier.align(Alignment.Center)
+            )
+        }
+        Text(
+            "MP${kind.mpCost}",
+            color = if (enoughMp) Color(0xFF9FC4FF) else Color(0xFFFF9A8A),
+            fontSize = 7.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .offset(y = 3.dp)
+                .background(Color(0xCC0B0B12), RoundedCornerShape(4.dp))
+                .padding(horizontal = 3.dp)
+        )
+    }
+}
+
+/** 물약 버튼(빨강 HP / 초록 버프) — 남은 수량 배지. */
+@Composable
+private fun PotionButton(
+    assets: GameAssets,
+    icon: String,
+    label: String,
+    count: Int,
+    onClick: () -> Unit
+) {
+    Box(Modifier.size(46.dp)) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(CircleShape)
+                .background(Color(0xC4120F0B))
+                .border(1.5.dp, if (count > 0) Color(0xFFE8C97A) else Color(0x556A6A8A), CircleShape)
+                .clickable(enabled = count > 0) { onClick() }
+                .padding(5.dp)
+        ) {
+            AssetPicture(assets, icon, Modifier.fillMaxSize(), label)
+        }
+        Text(
+            "$count",
+            color = HudColors.Gold,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .background(Color(0xDD0B0B09), RoundedCornerShape(6.dp))
+                .padding(horizontal = 3.dp)
+        )
+    }
+}
+
+/** 자동전투 토글(오른쪽 아래 `자동 전투`). */
+@Composable
+private fun AutoToggle(on: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (on) Color(0xCC1B3A1B) else Color(0xCC120F0B))
+            .border(1.dp, if (on) Color(0xFF7FCB6A) else Color(0x556A6A8A), RoundedCornerShape(8.dp))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Text(
+            if (on) "자동 ON" else "자동 OFF",
+            color = if (on) Color(0xFFB8F0A8) else HudColors.Muted,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 
@@ -735,6 +818,7 @@ fun QuickSlots(state: GameState, autoHunt: Boolean, onUse: (Int) -> Unit, onTogg
 fun NpcPrompt(state: GameState, onClick: (NpcAction) -> Unit, modifier: Modifier = Modifier) {
     val npc = state.npcNear() ?: return
     val action = when (npc.role) {
+        com.jinisoft.jini.jolraman.engine.NpcRole.TELEPORTER -> NpcAction.Teleport
         com.jinisoft.jini.jolraman.engine.NpcRole.SHOP -> NpcAction.Shop
         com.jinisoft.jini.jolraman.engine.NpcRole.WAREHOUSE -> NpcAction.Warehouse
         com.jinisoft.jini.jolraman.engine.NpcRole.BLACKSMITH -> NpcAction.Enhance
@@ -747,7 +831,7 @@ fun NpcPrompt(state: GameState, onClick: (NpcAction) -> Unit, modifier: Modifier
     )
 }
 
-enum class NpcAction { Shop, Warehouse, Enhance }
+enum class NpcAction { Shop, Warehouse, Enhance, Teleport }
 
 /** 상점 품목 이름·값을 짧게. */
 fun itemPriceLabel(itemId: String): String {

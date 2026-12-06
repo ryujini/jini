@@ -3,7 +3,7 @@ package com.jinisoft.jini.jolraman.engine
 enum class Alignment { EVIL, NEUTRAL, GOOD }
 
 enum class MonsterKind {
-    SLIME, ORC, WEREWOLF, BULL, SKELETON, GHOUL, DEATH_KNIGHT
+    SLIME, GOBLIN, ORC, WEREWOLF, BULL, SKELETON, GHOUL, DEATH_KNIGHT, WOLF, DRAGON
 }
 
 /** 몬스터가 떨어뜨리는 것. [chance] 는 0..1. */
@@ -48,6 +48,30 @@ object MonsterCatalog {
             DropSpec(Items.RED_POTION, 0.18, 1, 2),
             DropSpec(Items.BONE, 0.06),
             DropSpec(Items.DAGGER, 0.01)
+        )
+    )
+
+    val GOBLIN = MonsterDef(
+        MonsterKind.GOBLIN, "고블린", level = 5, maxHp = 58, atkMin = 6, atkMax = 11, ac = 2,
+        exp = 42, adenaMin = 40, adenaMax = 120, speed = 2.3, aggroRadius = 4.5,
+        attackRange = 1.1, attackIntervalMs = 1500, alignment = Alignment.EVIL, size = 0.92f,
+        drops = listOf(
+            DropSpec(Items.RED_POTION, 0.16),
+            DropSpec(Items.DAGGER, 0.02),
+            DropSpec(Items.ORE, 0.10),
+            DropSpec(Items.DAI_SCROLL, 0.015)
+        )
+    )
+
+    val WOLF = MonsterDef(
+        MonsterKind.WOLF, "늑대", level = 9, maxHp = 118, atkMin = 12, atkMax = 18, ac = 4,
+        exp = 120, adenaMin = 100, adenaMax = 240, speed = 3.0, aggroRadius = 5.5,
+        attackRange = 1.15, attackIntervalMs = 1200, alignment = Alignment.EVIL, size = 1.0f,
+        drops = listOf(
+            DropSpec(Items.GREEN_POTION, 0.14),
+            DropSpec(Items.LEATHER_ARMOR, 0.03),
+            DropSpec(Items.LONG_SWORD, 0.02),
+            DropSpec(Items.DAI_SCROLL, 0.02)
         )
     )
 
@@ -120,7 +144,20 @@ object MonsterCatalog {
         )
     )
 
-    private val all = listOf(SLIME, ORC, WEREWOLF, BULL, SKELETON, GHOUL, DEATH_KNIGHT)
+    val DRAGON = MonsterDef(
+        MonsterKind.DRAGON, "마룡", level = 30, maxHp = 4_600, atkMin = 52, atkMax = 74, ac = 26,
+        exp = 6_400, adenaMin = 8_000, adenaMax = 14_000, speed = 2.2, aggroRadius = 8.5,
+        attackRange = 2.1, attackIntervalMs = 1500, alignment = Alignment.EVIL, boss = true, size = 1.9f,
+        drops = listOf(
+            DropSpec(Items.SOUL, 1.0, 1, 2),
+            DropSpec(Items.ANCIENT_SWORD, 0.35),
+            DropSpec(Items.BOSS_RING, 0.6),
+            DropSpec(Items.DAI_SCROLL, 0.6, 1, 2),
+            DropSpec(Items.ZEL_SCROLL, 0.6, 1, 2)
+        )
+    )
+
+    private val all = listOf(SLIME, GOBLIN, ORC, WEREWOLF, BULL, SKELETON, GHOUL, DEATH_KNIGHT, WOLF, DRAGON)
 
     fun byKind(kind: MonsterKind): MonsterDef = all.first { it.kind == kind }
 

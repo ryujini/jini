@@ -18,6 +18,8 @@ enum class Terrain(val walkable: Boolean) {
 }
 
 enum class NpcRole(val korean: String) {
+    /** 마을지기 — 다른 구역으로 순간이동시켜 줍니다. */
+    TELEPORTER("마을지기"),
     SHOP("잡화상인"),
     WAREHOUSE("창고지기"),
     BLACKSMITH("대장장이")
@@ -122,17 +124,19 @@ object Zones {
         val zone = Zone(
             id = VILLAGE,
             name = "말하는 섬 마을",
-            subtitle = "안전지대 · 잡화상인 · 창고 · 대장장이",
+            subtitle = "안전지대 · 마을지기 · 잡화상인 · 창고 · 대장장이",
             width = w,
             height = h,
             tiles = blank(w, h, Terrain.GRASS),
             portals = listOf(
-                Portal(19.5, 33.5, 1.2, FIELD, 23.5, 3.0, "말하는 섬 필드")
+                // 성문 위의 푸른 마법 포탈(지도 그림의 성문 자리)
+                Portal(19.5, 5.0, 1.3, FIELD, 23.5, 4.5, "말하는 섬 필드")
             ),
             npcs = listOf(
-                Npc(NpcRole.SHOP, "잡화상인 세리나", 15.5, 15.5, "어서 오세요. 물약과 주문서를 팝니다."),
-                Npc(NpcRole.WAREHOUSE, "창고지기 도로시", 24.5, 15.5, "물건은 여기 맡겨 두세요."),
-                Npc(NpcRole.BLACKSMITH, "대장장이 로한", 17.5, 21.5, "데이·젤 주문서로 강화해 드립니다.")
+                Npc(NpcRole.TELEPORTER, "마을지기 리엔", 19.5, 15.5, "빛의 길을 열어 드리죠. 어디로 가시겠습니까?"),
+                Npc(NpcRole.SHOP, "잡화상인 세리나", 12.5, 21.5, "어서 오세요. 물약과 주문서를 팝니다."),
+                Npc(NpcRole.WAREHOUSE, "창고지기 도로시", 25.5, 17.5, "물건은 여기 맡겨 두세요."),
+                Npc(NpcRole.BLACKSMITH, "대장장이 로한", 31.5, 22.5, "데이·젤 주문서로 강화해 드립니다.")
             ),
             spawns = emptyList(),
             safe = true
@@ -142,33 +146,29 @@ object Zones {
         fillRect(zone, 0, h - 2, w - 1, h - 1, Terrain.TREE)
         fillRect(zone, 0, 0, 1, h - 1, Terrain.TREE)
         fillRect(zone, w - 2, 0, w - 1, h - 1, Terrain.TREE)
-        // 길: 남북 · 동서
-        fillRect(zone, 18, 2, 21, h - 3, Terrain.PATH)
-        fillRect(zone, 3, 16, w - 4, 19, Terrain.PATH)
-        // 광장
-        fillRect(zone, 15, 13, 26, 24, Terrain.DIRT)
-        fillRect(zone, 18, 2, 21, h - 3, Terrain.PATH)
-        fillRect(zone, 3, 16, w - 4, 19, Terrain.PATH)
-        // 집 네 채
-        fillRect(zone, 5, 4, 13, 11, Terrain.HOUSE)
-        fillRect(zone, 27, 4, 35, 11, Terrain.HOUSE)
-        fillRect(zone, 5, 24, 13, 30, Terrain.HOUSE)
-        fillRect(zone, 27, 24, 35, 30, Terrain.HOUSE)
-        // 분수
-        fillRect(zone, 22, 20, 24, 22, Terrain.FOUNTAIN)
+        // 중앙 광장(돌바닥)
+        fillRect(zone, 9, 11, 34, 28, Terrain.PATH)
+        // 성문에서 광장으로 내려오는 길
+        fillRect(zone, 18, 2, 20, 12, Terrain.PATH)
+        // 집 다섯 채(지도 그림의 파란 지붕 건물 자리)
+        fillRect(zone, 4, 4, 10, 10, Terrain.HOUSE)
+        fillRect(zone, 27, 3, 35, 10, Terrain.HOUSE)
+        fillRect(zone, 3, 27, 10, 33, Terrain.HOUSE)
+        fillRect(zone, 27, 29, 35, 34, Terrain.HOUSE)
+        fillRect(zone, 2, 13, 7, 19, Terrain.HOUSE)
+        // 여신상 분수대(광장 한가운데)
+        fillRect(zone, 17, 19, 19, 21, Terrain.FOUNTAIN)
         // 드문 나무·바위
         for (y in 3 until h - 3) for (x in 3 until w - 3) {
             if (zone.terrain(x, y) != Terrain.GRASS) continue
             val roll = hash(x, y, 11)
-            if (roll < 0.025) zone.setTerrain(x, y, Terrain.TREE)
-            else if (roll < 0.04) zone.setTerrain(x, y, Terrain.ROCK)
+            if (roll < 0.03) zone.setTerrain(x, y, Terrain.TREE)
+            else if (roll < 0.045) zone.setTerrain(x, y, Terrain.ROCK)
         }
-        // 상인·창고·대장장이 앞은 비워 둡니다.
+        // NPC 앞은 비워 둡니다.
         for (npc in zone.npcs) {
-            fillRect(zone, npc.x.toInt() - 1, npc.y.toInt() - 1, npc.x.toInt() + 1, npc.y.toInt() + 1, Terrain.DIRT)
+            fillRect(zone, npc.x.toInt() - 1, npc.y.toInt() - 1, npc.x.toInt() + 1, npc.y.toInt() + 1, Terrain.PATH)
         }
-        // 필드로 나가는 입구
-        fillRect(zone, 18, h - 4, 21, h - 2, Terrain.PATH)
         return zone
     }
 
@@ -178,12 +178,12 @@ object Zones {
         val zone = Zone(
             id = FIELD,
             name = "말하는 섬 필드",
-            subtitle = "슬라임 · 오크 · 늑대인간",
+            subtitle = "슬라임 · 고블린 · 늑대 · 오크",
             width = w,
             height = h,
             tiles = blank(w, h, Terrain.GRASS),
             portals = listOf(
-                Portal(23.5, 2.0, 1.2, VILLAGE, 19.5, 31.5, "말하는 섬 마을"),
+                Portal(23.5, 2.0, 1.2, VILLAGE, 19.5, 8.0, "말하는 섬 마을"),
                 Portal(24.5, 41.5, 1.4, DUNGEON, 19.5, 4.5, "글루디오 던전")
             ),
             npcs = emptyList(),
@@ -203,7 +203,13 @@ object Zones {
                 Spawn(MonsterKind.WEREWOLF, 12.5, 37.5),
                 Spawn(MonsterKind.WEREWOLF, 36.5, 38.5),
                 Spawn(MonsterKind.BULL, 8.5, 21.5),
-                Spawn(MonsterKind.BULL, 42.5, 22.5)
+                Spawn(MonsterKind.BULL, 42.5, 22.5),
+                Spawn(MonsterKind.GOBLIN, 18.5, 14.5),
+                Spawn(MonsterKind.GOBLIN, 37.5, 19.5),
+                Spawn(MonsterKind.GOBLIN, 9.5, 33.5),
+                Spawn(MonsterKind.GOBLIN, 31.5, 30.5),
+                Spawn(MonsterKind.WOLF, 41.5, 12.5),
+                Spawn(MonsterKind.WOLF, 14.5, 40.5)
             )
         )
         fillRect(zone, 0, 0, w - 1, 1, Terrain.TREE)
@@ -247,7 +253,7 @@ object Zones {
         val zone = Zone(
             id = DUNGEON,
             name = "글루디오 던전",
-            subtitle = "스켈레톤 · 구울 · 데스나이트",
+            subtitle = "스켈레톤 · 구울 · 데스나이트 · 마룡",
             width = w,
             height = h,
             tiles = blank(w, h, Terrain.WALL),
@@ -264,7 +270,8 @@ object Zones {
                 Spawn(MonsterKind.GHOUL, 13.5, 27.5),
                 Spawn(MonsterKind.GHOUL, 25.5, 27.5),
                 Spawn(MonsterKind.GHOUL, 19.5, 26.5),
-                Spawn(MonsterKind.DEATH_KNIGHT, 19.5, 37.5)
+                Spawn(MonsterKind.DEATH_KNIGHT, 19.5, 37.5),
+                Spawn(MonsterKind.DRAGON, 25.5, 35.5)
             ),
             dark = true
         )

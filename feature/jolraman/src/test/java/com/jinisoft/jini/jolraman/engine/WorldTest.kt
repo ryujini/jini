@@ -22,7 +22,7 @@ class WorldTest {
         assertTrue(village.safe)
         assertTrue(village.spawns.isEmpty())
         val roles = village.npcs.map { it.role }.toSet()
-        assertEquals(setOf(NpcRole.SHOP, NpcRole.WAREHOUSE, NpcRole.BLACKSMITH), roles)
+        assertEquals(setOf(NpcRole.TELEPORTER, NpcRole.SHOP, NpcRole.WAREHOUSE, NpcRole.BLACKSMITH), roles)
         for (npc in village.npcs) {
             assertTrue("${npc.name} 위치", village.walkable(npc.x, npc.y))
         }
@@ -53,6 +53,23 @@ class WorldTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `field and dungeon hold the new hunting monsters`() {
+        val field = Zones.of(Zones.FIELD).spawns.map { it.kind }.toSet()
+        assertTrue(field.contains(MonsterKind.GOBLIN))
+        assertTrue(field.contains(MonsterKind.WOLF))
+        val dungeon = Zones.of(Zones.DUNGEON).spawns.map { it.kind }.toSet()
+        assertTrue(dungeon.contains(MonsterKind.DRAGON))
+        assertTrue(MonsterCatalog.DRAGON.boss)
+    }
+
+    @Test
+    fun `village teleporter stands on walkable ground`() {
+        val village = Zones.of(Zones.VILLAGE)
+        val guide = village.npcs.first { it.role == NpcRole.TELEPORTER }
+        assertTrue(village.walkable(guide.x, guide.y))
     }
 
     @Test

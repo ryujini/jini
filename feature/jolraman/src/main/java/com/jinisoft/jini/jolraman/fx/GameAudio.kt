@@ -18,14 +18,14 @@ class GameAudio(context: Context) {
         runCatching { appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }.getOrNull()
 
     val sfx = SfxPlayer()
-    val bgm = BgmPlayer()
+    val bgm = BgmPlayer(appContext)
     val haptics = Haptics(appContext)
 
     @Volatile var soundEnabled: Boolean = true
         set(value) {
             field = value
             sfx.enabled = value
-            bgm.setSoundEnabled(value)
+            bgm.setSoundEnabled(value && !isSilent())
         }
 
     @Volatile var hapticsEnabled: Boolean = true
@@ -49,15 +49,18 @@ class GameAudio(context: Context) {
     }
 
     /** 게임 시작: 효과음을 미리 만들고 배경음을 켭니다. */
+    /** 폰이 완전 무음이면 배경음도 내지 않습니다(무음 모드 준수). */
+    private fun isSilent(): Boolean = ringerMode() == SoundPolicy.RINGER_SILENT
+
     fun start(zoneId: String) {
         sfx.enabled = soundEnabled
         sfx.warmUp()
-        bgm.enabled = soundEnabled
+        bgm.enabled = soundEnabled && !isSilent()
         bgm.start(zoneId)
     }
 
     fun setZone(zoneId: String) {
-        if (!soundEnabled) return
+        // 소리가 꺼져 있어도 구역은 기억해 두었다가, 다시 켤 때 그 구역 곡부터 틉니다.
         bgm.setZone(zoneId)
     }
 
@@ -66,6 +69,8 @@ class GameAudio(context: Context) {
     }
 
     fun resume() {
+        // 돌아온 시점의 벨소리 모드를 다시 봅니다(무음이면 켜지 않음).
+        bgm.enabled = soundEnabled && !isSilent()
         bgm.resume()
     }
 

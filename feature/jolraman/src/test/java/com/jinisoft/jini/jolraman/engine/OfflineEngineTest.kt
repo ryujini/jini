@@ -50,7 +50,7 @@ class OfflineEngineTest {
 
     @Test
     fun `walking into the village portal moves to the field`() {
-        val engine = engine(Zones.VILLAGE, 19.5, 32.9)
+        val engine = engine(Zones.VILLAGE, 19.5, 5.0)
         engine.run(100)
         assertEquals(Zones.FIELD, engine.state.zoneId)
         assertEquals(23.5, engine.state.px, 0.6)

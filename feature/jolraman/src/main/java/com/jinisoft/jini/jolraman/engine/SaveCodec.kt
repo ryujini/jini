@@ -8,7 +8,7 @@ package com.jinisoft.jini.jolraman.engine
  */
 object SaveCodec {
 
-    const val VERSION = 1
+    const val VERSION = 2
 
     fun encode(state: GameState): String {
         val player = state.player
@@ -39,6 +39,11 @@ object SaveCodec {
             "settings" to linkedMapOf(
                 "sound" to state.settings.sound,
                 "haptics" to state.settings.haptics
+            ),
+            "quest" to linkedMapOf(
+                "index" to state.questLog.index,
+                "progress" to state.questLog.progress,
+                "claimed" to state.questLog.claimed
             ),
             "ground" to state.groundForSave().map { (zoneId, item) ->
                 linkedMapOf<String, Any?>(
@@ -103,10 +108,10 @@ object SaveCodec {
         }
         val zone = Zones.of(zoneId)
         var x = Json.double(root, "x", 19.5)
-        var y = Json.double(root, "y", 28.5)
+        var y = Json.double(root, "y", 26.0)
         if (!zone.walkable(x, y)) {
             x = 19.5
-            y = 28.5
+            y = 26.0
             if (!zone.walkable(x, y)) {
                 val fallback = zone.randomWalkable(SeededRng(7))
                 x = fallback.first
@@ -168,6 +173,13 @@ object SaveCodec {
         val settingsMap = Json.obj(root["settings"])
         state.settings.sound = Json.bool(settingsMap, "sound", true)
         state.settings.haptics = Json.bool(settingsMap, "haptics", true)
+
+        val questMap = Json.obj(root["quest"])
+        state.questLog.restore(
+            Json.int(questMap, "index", 0),
+            Json.int(questMap, "progress", 0),
+            Json.int(questMap, "claimed", 0)
+        )
 
         // 바닥에 떨어져 있던 물건도 그 존에 그대로 되살립니다.
         for (raw in Json.list(root["ground"])) {

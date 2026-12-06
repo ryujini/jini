@@ -3,13 +3,10 @@ package com.jinisoft.jini.jolraman.ui
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -30,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -40,6 +38,7 @@ import com.jinisoft.jini.jolraman.engine.Items
 import com.jinisoft.jini.jolraman.engine.Job
 import com.jinisoft.jini.jolraman.engine.OfflineWorldEngine
 import com.jinisoft.jini.jolraman.engine.SaveCodec
+import com.jinisoft.jini.jolraman.engine.Zones
 import com.jinisoft.jini.jolraman.engine.restoreEngine
 import com.jinisoft.jini.jolraman.fx.GameAudio
 
@@ -48,8 +47,11 @@ class JolramanGameUi(context: Context) {
 
     private val store = JolramanSaveStore(context.applicationContext)
 
-    /** 소리·진동(합성 효과음·구역별 BGM·햅틱). */
+    /** 소리·진동(합성 효과음·구역별 오케스트라 BGM·햅틱). */
     val audio = GameAudio(context.applicationContext)
+
+    /** 고해상도 2D 그림 저장소(지도·스프라이트·아이콘). 나갈 때 풀어 둡니다. */
+    val assets = GameAssets(context.applicationContext)
 
     var engine: OfflineWorldEngine? by mutableStateOf(null)
         private set
@@ -80,6 +82,7 @@ class JolramanGameUi(context: Context) {
             needCreate = true
         }
         readSettings()
+        engine?.let { assets.preloadZone(it.state.zoneId) }
     }
 
     fun start(name: String, job: Job) {
@@ -89,6 +92,7 @@ class JolramanGameUi(context: Context) {
         engine = fresh
         needCreate = false
         readSettings()
+        assets.preloadZone(fresh.state.zoneId)
         save()
     }
 
@@ -152,6 +156,7 @@ class JolramanGameUi(context: Context) {
 
     fun onDestroy() {
         audio.release()
+        assets.release()
     }
 }
 
@@ -195,6 +200,7 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                 if (state.zoneId != zone) {
                     zone = state.zoneId
                     game.audio.setZone(zone)
+                    game.assets.preloadZone(zone)
                 }
                 frameAcc += dt
                 uiAcc += dt
@@ -215,18 +221,23 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B09))) {
-        WorldView(state, game.frame, Modifier.fillMaxSize())
+    val compact = LocalConfiguration.current.screenWidthDp < 720
+    val edge = if (compact) 8.dp else 12.dp
 
-        // ── 좌측 상단: 초상화 + 레벨/HP/MP/전투력
-        Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = 10.dp, top = 6.dp)) {
-            PlayerCard(state)
+    Box(Modifier.fillMaxSize().background(Color(0xFF0B0B09))) {
+        WorldView(state, game.frame, game.assets, Modifier.fillMaxSize())
+
+        // ── 좌측 상단: 초상화 + Lv/HP/MP/EXP/전투력 + 메인 퀘스트 배너
+        Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = edge, top = 6.dp)) {
+            PlayerCard(state, game.assets)
+            QuestBanner(state, onClaim = { game.post(GameCommand.ClaimQuest) })
         }
 
-        // ── 우측 상단: 아데나·메뉴·소리/진동 + 미니맵
-        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = 10.dp, top = 6.dp)) {
-            MenuPanel(
+        // ── 우측 상단: 아데나 + 아이콘 바 + 미니맵
+        Box(Modifier.align(Alignment.TopEnd).statusBarsPadding().padding(end = edge, top = 6.dp)) {
+            MenuBar(
                 state = state,
+                assets = game.assets,
                 soundOn = game.soundOn,
                 hapticsOn = game.hapticsOn,
                 onToggleSound = { game.setSound(!game.soundOn) },
@@ -234,7 +245,7 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                 onOpenShop = { game.panel = GamePanel.SHOP },
                 onOpenInventory = { game.panel = GamePanel.INVENTORY },
                 onOpenEnhance = { game.panel = GamePanel.ENHANCE },
-                onOpenStats = { game.panel = GamePanel.STATS },
+                onOpenQuest = { game.panel = GamePanel.QUEST },
                 onOpenHelp = { game.panel = GamePanel.HELP },
                 onExit = {
                     game.save()
@@ -243,38 +254,13 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
             )
         }
 
-        // ── 좌측 하단: 전투·드랍 로그 + 가상 조이스틱
+        // ── 좌측 하단: NPC 대화·줍기 + 전투·획득 로그 + 가상 조이스틱
         Column(
             Modifier
                 .align(Alignment.BottomStart)
                 .navigationBarsPadding()
-                .padding(start = 10.dp, bottom = 8.dp)
-        ) {
-            Box(
-                Modifier
-                    .width(230.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0x66000000))
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
-            ) {
-                LogStrip(state)
-            }
-            Spacer(Modifier.height(6.dp))
-            Joystick(
-                onMove = { dx, dy -> game.post(GameCommand.Move(dx.toDouble(), dy.toDouble())) },
-                onStop = { game.post(GameCommand.Stop) },
-                size = 112.dp
-            )
-        }
-
-        // ── 가운데 아래: NPC 대화·줍기 + 퀵슬롯
-        Column(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .padding(bottom = 4.dp)
-                .widthIn(max = 310.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(start = edge, bottom = 8.dp),
+            horizontalAlignment = Alignment.Start
         ) {
             NpcPrompt(
                 state = state,
@@ -283,6 +269,7 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                         NpcAction.Shop -> GamePanel.SHOP
                         NpcAction.Warehouse -> GamePanel.WAREHOUSE
                         NpcAction.Enhance -> GamePanel.ENHANCE
+                        NpcAction.Teleport -> GamePanel.TELEPORT
                     }
                 }
             )
@@ -297,42 +284,43 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                 )
             }
             Spacer(Modifier.height(4.dp))
-            QuickSlots(
-                state = state,
-                autoHunt = state.autoHunt,
-                onUse = { index -> game.post(GameCommand.UseQuickSlot(index)) },
-                onToggleAuto = { game.post(GameCommand.SetAutoHunt(!state.autoHunt)) }
+            Box(
+                Modifier
+                    .width(if (compact) 196.dp else 236.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0x77000000))
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                LogStrip(state, lines = if (compact) 2 else 4)
+            }
+            Spacer(Modifier.height(6.dp))
+            Joystick(
+                onMove = { dx, dy -> game.post(GameCommand.Move(dx.toDouble(), dy.toDouble())) },
+                onStop = { game.post(GameCommand.Stop) },
+                size = if (compact) 92.dp else 112.dp
             )
         }
 
-        // ── 우측 하단: 큰 검 공격 버튼 + 부채꼴 스킬
+        // ── 우측 하단: 큰 검 공격 + 스킬 3개 + 물약 2개 + 자동전투
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
                 .navigationBarsPadding()
-                .padding(end = 6.dp, bottom = 4.dp)
+                .padding(end = if (compact) 4.dp else 8.dp, bottom = 4.dp)
         ) {
-            ActionCluster(
+            BattleCommand(
+                state = state,
+                assets = game.assets,
                 onAttackPress = { game.post(GameCommand.AttackHold) },
                 onAttackRelease = { game.post(GameCommand.AttackRelease) },
-                onFireball = { game.post(GameCommand.UseQuickSlot(4)) },
-                onHeal = { game.post(GameCommand.UseQuickSlot(5)) },
-                onPotion = { game.post(GameCommand.UseQuickSlot(0)) }
+                onSkill = { kind -> game.post(GameCommand.CastSkill(kind)) },
+                onPotion = { itemId ->
+                    game.post(
+                        GameCommand.UseQuickSlot(if (itemId == Items.RED_POTION) 0 else 1)
+                    )
+                },
+                onToggleAuto = { game.post(GameCommand.SetAutoHunt(!state.autoHunt)) }
             )
-        }
-
-        // 자동 사냥 표시(초상화 아래)
-        if (state.autoHunt) {
-            Box(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(top = 104.dp, start = 14.dp)) {
-                Text(
-                    "자동 사냥 중",
-                    color = Color(0xFF9BE08A),
-                    fontSize = 10.sp,
-                    modifier = Modifier
-                        .background(Color(0xAA0B1A0B), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                )
-            }
         }
 
         // 레벨업 표시
@@ -360,6 +348,7 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
             PanelOverlay(
                 panel = panel,
                 state = state,
+                assets = game.assets,
                 soundOn = game.soundOn,
                 hapticsOn = game.hapticsOn,
                 onToggleSound = { game.setSound(!game.soundOn) },

@@ -2,11 +2,13 @@ package com.jinisoft.jini.jolraman.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -19,6 +21,8 @@ import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import com.jinisoft.jini.jolraman.engine.Drops
 import com.jinisoft.jini.jolraman.engine.EffectKind
 import com.jinisoft.jini.jolraman.engine.EnhanceLook
@@ -27,30 +31,40 @@ import com.jinisoft.jini.jolraman.engine.GameState
 import com.jinisoft.jini.jolraman.engine.GroundItem
 import com.jinisoft.jini.jolraman.engine.ItemCategory
 import com.jinisoft.jini.jolraman.engine.Items
+import com.jinisoft.jini.jolraman.engine.Job
 import com.jinisoft.jini.jolraman.engine.MonsterKind
 import com.jinisoft.jini.jolraman.engine.MonsterMode
 import com.jinisoft.jini.jolraman.engine.Shake
 import com.jinisoft.jini.jolraman.engine.Terrain
 import com.jinisoft.jini.jolraman.engine.Zone
+import com.jinisoft.jini.jolraman.engine.Zones
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
-private const val VIEW_TILES_X = 15f
+private const val VIEW_TILES_X = 22f
 private const val Y_SQUASH = 0.78f
 
 @Composable
-fun WorldView(state: GameState, frame: androidx.compose.runtime.State<Int>, modifier: Modifier = Modifier) {
+fun WorldView(
+    state: GameState,
+    frame: androidx.compose.runtime.State<Int>,
+    assets: GameAssets,
+    modifier: Modifier = Modifier
+) {
     val textMeasurer = rememberTextMeasurer()
+    // 구역에 들어오면 지도 그림을 미리 풀어 둡니다(그 사이에는 도형 바닥이 보입니다).
+    LaunchedEffect(state.zoneId) { assets.preloadZone(state.zoneId) }
     Canvas(modifier) {
         // frame 값은 그리기 단계에서만 읽습니다(구성 전체를 다시 만들지 않게).
-        val revision = frame.value
-        drawWorld(state, revision, textMeasurer)
+        frame.value
+        drawWorld(state, textMeasurer, assets)
     }
 }
 
-private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: TextMeasurer) {
+private fun DrawScope.drawWorld(state: GameState, textMeasurer: TextMeasurer, assets: GameAssets) {
     val zone = state.zone
     val tile = size.width / VIEW_TILES_X
     // 화면 흔들림: 치명타·강한 피격·강화 순간 카메라가 살짝 떨립니다.
@@ -61,11 +75,12 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
 
     val camX = state.px
     val camY = state.py
+    val timeMs = state.elapsedMs
 
     fun sx(wx: Double): Float = centerX + ((wx - camX).toFloat()) * tile
     fun sy(wy: Double): Float = centerY + ((wy - camY).toFloat()) * tile * Y_SQUASH
 
-    // 화면에 걸치는 타일 범위
+    // 화면에 걸치는 타일 범위(그림이 아직 없을 때 도형으로 그리는 범위)
     val halfW = VIEW_TILES_X / 2f + 2f
     val halfH = size.height / (tile * Y_SQUASH) / 2f + 2f
     val startX = floor(camX - halfW).toInt()
@@ -76,28 +91,55 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
     // 바탕(존 바깥)
     drawRect(if (zone.dark) Color(0xFF07070A) else Color(0xFF1B2A1A))
 
-    for (ty in startY..endY) {
-        for (tx in startX..endX) {
-            drawTile(zone, tx, ty, sx(tx + 0.5), sy(ty + 0.5), tile, state.elapsedMs)
+    // ── 바닥: 고해상도 지도 그림(시안 2·3번 마을/필드/던전)
+    val mapImage = assets.get(AssetMap.map(zone.id))
+    if (mapImage != null) {
+        val left = sx(0.0)
+        val top = sy(0.0)
+        val width = zone.width * tile
+        val height = zone.height * tile * Y_SQUASH
+        drawImage(
+            image = mapImage,
+            srcOffset = IntOffset.Zero,
+            srcSize = IntSize(mapImage.width, mapImage.height),
+            dstOffset = IntOffset(left.roundToInt(), top.roundToInt()),
+            dstSize = IntSize(width.roundToInt().coerceAtLeast(1), height.roundToInt().coerceAtLeast(1)),
+            filterQuality = FilterQuality.Medium
+        )
+        // 물결은 그림 위에 옅게 흐르게 해 정지 화면처럼 보이지 않게 합니다.
+        for (ty in startY..endY) {
+            for (tx in startX..endX) {
+                if (zone.terrain(tx, ty) != Terrain.WATER) continue
+                drawWaterGlint(sx(tx + 0.5), sy(ty + 0.5), tile, timeMs, tx, ty)
+            }
         }
-    }
-
-    // 마을 소품(가로등·천막·모루·상자): 타일 위, 캐릭터 아래.
-    if (zone.id == com.jinisoft.jini.jolraman.engine.Zones.VILLAGE) {
-        drawVillageProps({ sx(it) }, { sy(it) }, tile, state.elapsedMs)
+        // 지나갈 수 없는 곳(나무·바위·집)은 아주 옅게 눌러 표시합니다.
+        for (ty in startY..endY) {
+            for (tx in startX..endX) {
+                if (zone.terrain(tx, ty).walkable) continue
+                drawRect(
+                    Color(0x14000000),
+                    Offset(sx(tx.toDouble()), sy(ty.toDouble())),
+                    Size(tile + 1f, tile * Y_SQUASH + 1f)
+                )
+            }
+        }
+    } else {
+        for (ty in startY..endY) {
+            for (tx in startX..endX) {
+                drawTile(zone, tx, ty, sx(tx + 0.5), sy(ty + 0.5), tile, timeMs)
+            }
+        }
+        if (zone.id == Zones.VILLAGE) drawVillageProps({ sx(it) }, { sy(it) }, tile, timeMs)
+        if (zone.dark) drawDungeonProps({ sx(it) }, { sy(it) }, tile, timeMs)
     }
 
     // 포털: 파란 마법 포탈(던전은 보랏빛)
     for (portal in zone.portals) {
         val px = sx(portal.x)
         val py = sy(portal.y)
-        drawPortal(px, py, tile, state.elapsedMs, zone.dark)
-        drawTextLabel(textMeasurer, portal.label, px, py - tile * 0.62f, tile * 0.145f, Color(0xFFCFE2FF), center = true, bold = true)
-    }
-
-    // 던전: 석조 기둥·아치 문(캐릭터 뒤에 그립니다)
-    if (zone.dark) {
-        drawDungeonProps({ sx(it) }, { sy(it) }, tile, state.elapsedMs)
+        drawPortal(px, py, tile, timeMs, zone.dark)
+        drawTextLabel(textMeasurer, portal.label, px, py - tile * 0.72f, tile * 0.145f, Color(0xFFCFE2FF), center = true, bold = true)
     }
 
     // 그리는 순서: 월드 y 값이 큰(아래) 것부터 위로 그려 겹침을 맞춥니다.
@@ -109,19 +151,23 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
         sprites.add(Sprite(npc.y) {
             val x = sx(npc.x)
             val y = sy(npc.y)
-            // 발밑 은은한 빛
+            val bob = sin((timeMs / 620.0) + npc.x).toFloat() * tile * 0.018f
             drawOval(
                 Brush.radialGradient(
-                    listOf(Color(0x33FFE9B0), Color.Transparent),
+                    listOf(Color(0x55FFE9B0), Color.Transparent),
                     center = Offset(x, y),
-                    radius = tile * 0.55f
+                    radius = tile * 0.6f
                 ),
-                topLeft = Offset(x - tile * 0.55f, y - tile * 0.20f),
-                size = Size(tile * 1.1f, tile * 0.4f)
+                topLeft = Offset(x - tile * 0.6f, y - tile * 0.22f),
+                size = Size(tile * 1.2f, tile * 0.44f)
             )
-            drawNpc(npc.role, x, y, tile * 0.92f, state.elapsedMs / 420f)
-            drawTextLabel(textMeasurer, npc.name, x, y - tile * 1.42f, tile * 0.14f, Color(0xFFFFE9B0), center = true, bold = true)
-            drawTextLabel(textMeasurer, npc.role.korean, x, y - tile * 1.22f, tile * 0.12f, Color(0xFFCDBEA0), center = true)
+            val image = assets.get(AssetMap.npc(npc.role))
+            val drawn = drawAsset(image, x, y - bob, tile * 1.72f)
+            if (!drawn) drawNpc(npc.role, x, y, tile * 0.92f, timeMs / 420f)
+            drawTextLabel(textMeasurer, npc.name, x, y - tile * 1.86f, tile * 0.14f, Color(0xFFFFE9B0), center = true, bold = true)
+            drawTextLabel(textMeasurer, npc.role.korean, x, y - tile * 1.68f, tile * 0.12f, Color(0xFFCDBEA0), center = true)
+            // 머리 위 느낌표(퀘스트·상점 표시)
+            drawTextLabel(textMeasurer, "!", x, y - tile * 2.12f, tile * 0.24f, Color(0xFFFFD75E), center = true, bold = true)
         })
     }
 
@@ -130,45 +176,68 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
         sprites.add(Sprite(monster.y) {
             val x = sx(monster.x + monster.knockX)
             val y = sy(monster.y + monster.knockY * 0.3)
-            val sizePx = tile * monster.def.size
-            val phase = (state.elapsedMs / 260.0 + monster.uid).toFloat()
+            val bodySize = tile * monster.def.size
             val attacking = monster.mode == MonsterMode.ATTACK &&
                     monster.attackCooldownMs > monster.def.attackIntervalMs * 0.6
+            val lunge = if (attacking) 0.1f else 0f
+            val drawX = x + if (monster.x > state.px) lunge * tile else -lunge * tile
             if (monster.alive) {
                 if (monster.def.boss) {
-                    // 보스: 보라·붉은 빛기둥
                     drawRect(
                         Brush.verticalGradient(
                             listOf(Color(0x44A040FF), Color(0x22FF2A2A), Color.Transparent),
-                            startY = y - sizePx * 2.4f,
+                            startY = y - bodySize * 2.6f,
                             endY = y
                         ),
-                        topLeft = Offset(x - sizePx * 0.9f, y - sizePx * 2.4f),
-                        size = Size(sizePx * 1.8f, sizePx * 2.4f)
+                        topLeft = Offset(x - bodySize * 0.95f, y - bodySize * 2.6f),
+                        size = Size(bodySize * 1.9f, bodySize * 2.6f)
                     )
+                    drawGroundAoe(x, y, bodySize * 1.15f, ((timeMs % 2400) / 2400f), timeMs)
                 }
-                drawMonster(monster.def.kind, x, y, sizePx, phase, monster.hitFlashMs > 0, attacking, state.elapsedMs)
-                // 머리 위 이름·HP
-                val headY = y - sizePx * 1.06f
+                drawOval(Color(0x66000000), Offset(x - bodySize * 0.42f, y - tile * 0.06f), Size(bodySize * 0.84f, tile * 0.16f))
+                val image = assets.get(AssetMap.mob(monster.def.kind))
+                val tint = if (monster.hitFlashMs > 0) Color(0xCCFFFFFF) else null
+                val drawn = drawAsset(
+                    image = image,
+                    cx = drawX,
+                    groundY = y,
+                    height = bodySize * 1.62f,
+                    flipX = monster.x > state.px,
+                    alpha = 1f,
+                    tint = tint
+                )
+                if (!drawn) {
+                    val phase = (timeMs / 260.0 + monster.uid).toFloat()
+                    drawMonster(monster.def.kind, drawX, y, bodySize, phase, monster.hitFlashMs > 0, attacking, timeMs)
+                }
+                val headY = y - bodySize * 1.62f
                 drawTextLabel(
-                    textMeasurer, monster.name, x, headY - tile * 0.28f, tile * 0.135f,
+                    textMeasurer, monster.name, x, headY - tile * 0.22f, tile * 0.135f,
                     if (monster.def.boss) Color(0xFFFFB0A0) else Color(0xFFE9E2D4), center = true, bold = true
                 )
-                val barW = if (monster.def.boss) tile * 1.6f else tile * 0.74f
-                drawBar(x - barW / 2, headY - tile * 0.17f, barW, tile * 0.085f,
-                    monster.hp.toFloat() / monster.def.maxHp, Color(0xFFD24B3E), Color(0xFF2A1410))
+                val barW = if (monster.def.boss) tile * 1.7f else tile * 0.78f
+                drawBar(
+                    x - barW / 2, headY - tile * 0.10f, barW, tile * 0.085f,
+                    monster.hp.toFloat() / monster.def.maxHp, Color(0xFFD24B3E), Color(0xFF2A1410)
+                )
             } else {
-                // 죽는 동안 쓰러지는 모습(아래로 눕고 옅어짐)
                 val fade = (monster.dyingMs / 380f).coerceIn(0f, 1f)
-                drawMonster(monster.def.kind, x, y + tile * 0.12f, sizePx * (0.9f + (1 - fade) * 0.1f), phase, false, false, state.elapsedMs)
-                drawCircle(Color(0x66FFFFFF).copy(alpha = fade), sizePx * 0.22f, Offset(x, y - sizePx * 0.2f))
+                drawAsset(
+                    image = assets.get(AssetMap.mob(monster.def.kind)),
+                    cx = x,
+                    groundY = y + tile * 0.12f,
+                    height = bodySize * 1.62f * (0.9f + (1 - fade) * 0.1f),
+                    alpha = fade * 0.85f,
+                    tint = Color(0x99FFB0A0)
+                )
+                drawCircle(Color(0x66FFFFFF).copy(alpha = fade), bodySize * 0.22f, Offset(x, y - bodySize * 0.3f))
             }
         })
     }
 
     for (item in state.ground) {
         sprites.add(Sprite(item.y) {
-            drawGroundItem(item, sx(item.x), sy(item.y), tile, state.elapsedMs, state.distanceTo(item.x, item.y), textMeasurer)
+            drawGroundItem(item, sx(item.x), sy(item.y), tile, timeMs, state.distanceTo(item.x, item.y), textMeasurer)
         })
     }
 
@@ -177,60 +246,89 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
         val x = sx(state.px)
         val y = sy(state.py)
         val job = player.job
-        val height = tile * 1.34f
+        val height = tile * 1.95f
         val interval = job.attackIntervalMs.toFloat()
         val attack = (1f - state.attackCooldownMs / interval).coerceIn(0f, 1f)
         val swingActive = state.attackCooldownMs > interval * 0.55f
-        val phase = if (state.moving) (state.elapsedMs / 120.0).toFloat() else (state.elapsedMs / 700.0).toFloat()
+        val facingLeft = state.facingX < -0.05
+        val phase = if (state.moving) (timeMs / 120.0).toFloat() else (timeMs / 700.0).toFloat()
+        val bob = if (state.moving) abs(sin(timeMs / 115.0)).toFloat() * tile * 0.055f else sin(timeMs / 700.0).toFloat() * tile * 0.012f
         if (state.dead) {
             drawOval(Color(0x88000000), Offset(x - tile * 0.4f, y - tile * 0.12f), Size(tile * 0.8f, tile * 0.2f))
+            drawAsset(assets.get(AssetMap.hero(job)), x, y, height * 0.7f, flipX = false, alpha = 0.5f, tint = Color(0x88FF8A7A))
             drawTextLabel(textMeasurer, "쓰러짐", x, y - tile * 0.5f, tile * 0.18f, Color(0xFFFF9A8A), center = true, bold = true)
         } else {
             if (state.hasteActive()) {
-                // 가속: 돌진 잔상
                 for (i in 1..3) {
-                    val trailX = x - state.facingX.toFloat() * tile * 0.26f * i
-                    drawStickman(
-                        job = job, cx = trailX, groundY = y, height = height * (1f - i * 0.03f),
-                        phase = phase, moving = true, attack = 0f, hitFlash = false,
-                        facingLeft = state.facingX < -0.05, alpha = 0.18f,
-                        weaponLevel = state.weaponEnchantLevel(), armorLevel = state.armorEnchantLevel(), timeMs = state.elapsedMs
-                    )
+                    val trailX = x - state.facingX.toFloat() * tile * 0.24f * i
+                    drawAsset(assets.get(AssetMap.hero(job)), trailX, y - bob, height, flipX = facingLeft, alpha = 0.18f)
                 }
             }
-            drawStickman(
-                job = job,
+            // 발밑 회전 마법진(시안의 캐릭터 발밑 빛)
+            val enhanceTier = maxOf(state.weaponEnchantLevel(), state.armorEnchantLevel())
+            drawMagicCircle(
                 cx = x,
                 groundY = y,
-                height = height,
-                phase = phase,
-                moving = state.moving,
-                attack = if (swingActive) attack else 0f,
-                hitFlash = state.hitFlashMs > 0,
-                facingLeft = state.facingX < -0.05,
-                weaponLevel = state.weaponEnchantLevel(),
-                armorLevel = state.armorEnchantLevel(),
-                timeMs = state.elapsedMs
+                radius = tile * 0.72f,
+                color = when {
+                    enhanceTier >= 9 -> Color(0xFFFF7A2A)
+                    enhanceTier >= 7 -> Color(0xFFFFD75E)
+                    enhanceTier >= 5 -> Color(0xFFBFE9FF)
+                    else -> Color(0x99BFE9FF)
+                },
+                timeMs = timeMs,
+                tier = (enhanceTier / 3).coerceIn(0, 4)
             )
+            drawOval(Color(0x66000000), Offset(x - tile * 0.34f, y - tile * 0.07f), Size(tile * 0.68f, tile * 0.16f))
+            // 강화 날개(+5 은빛 / +7 금빛 / +9 불꽃)
+            AssetMap.wings(enhanceTier)?.let { path ->
+                val wingImage = assets.get(path)
+                val pulse = 1f + sin(timeMs / 420.0).toFloat() * 0.02f
+                drawAsset(
+                    image = wingImage,
+                    cx = x,
+                    groundY = y - height * 0.52f,
+                    height = height * 0.72f * pulse,
+                    flipX = facingLeft,
+                    alpha = 0.95f
+                )
+            }
+            val lunge = if (swingActive) state.facingX.toFloat() * tile * 0.08f else 0f
+            val heroImage = assets.get(AssetMap.hero(job))
+            val drawn = drawAsset(
+                image = heroImage,
+                cx = x + lunge,
+                groundY = y - bob,
+                height = height,
+                flipX = facingLeft,
+                tint = if (state.hitFlashMs > 0) Color(0xBBFFFFFF) else null
+            )
+            if (!drawn) {
+                drawStickman(
+                    job = job, cx = x + lunge, groundY = y - bob, height = tile * 1.34f,
+                    phase = phase, moving = state.moving, attack = if (swingActive) attack else 0f,
+                    hitFlash = state.hitFlashMs > 0, facingLeft = facingLeft,
+                    weaponLevel = state.weaponEnchantLevel(), armorLevel = state.armorEnchantLevel(), timeMs = timeMs
+                )
+            }
             if (swingActive) {
                 val look = EnhanceLook.weapon(state.weaponEnchantLevel())
                 val slashColor = if (look.rainbow) {
-                    Color.hsv(((state.elapsedMs / 18) % 360).toFloat(), 0.62f, 1f)
+                    Color.hsv(((timeMs / 18) % 360).toFloat(), 0.62f, 1f)
                 } else if (look.level > 0) {
                     Color(look.edgeArgb)
                 } else {
-                    // 직업별 검기 색(시안: 붉은 파워 슬래시·푸른 아이스·보랏빛 마법)
                     when (job) {
-                        com.jinisoft.jini.jolraman.engine.Job.ELF -> Color(0xFF8FE8FF)
-                        com.jinisoft.jini.jolraman.engine.Job.WIZARD -> Color(0xFFB48CFF)
+                        Job.ELF -> Color(0xFF8FE8FF)
+                        Job.WIZARD -> Color(0xFFB48CFF)
                         else -> Color(0xFFFF8A5A)
                     }
                 }
                 drawSlash(
-                    x + if (state.facingX < 0) -tile * 0.25f else tile * 0.25f,
+                    x + if (facingLeft) -tile * 0.25f else tile * 0.25f,
                     y - height * 0.55f,
                     tile * (0.46f + 0.014f * look.level),
-                    if (state.facingX < 0) 160f else -20f,
+                    if (facingLeft) 160f else -20f,
                     slashColor.copy(alpha = 0.85f),
                     widthScale = look.slashWidthScale,
                     arcs = look.slashArcs,
@@ -238,12 +336,12 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
                 )
             }
             // 닉네임 + 성향 점
-            val nameY = y - height - tile * 0.30f
+            val nameY = y - height - tile * 0.16f
             val nameColor = GameColors.tendency(state.tendency())
-            val label = "${player.name} (${player.level})"
+            val label = "${player.name} Lv.${player.level}"
             drawTextLabel(textMeasurer, label, x, nameY, tile * 0.155f, nameColor, center = true, bold = true)
-            drawTendencyDot(x - tile * 0.62f, nameY + tile * 0.06f, tile * 0.045f, nameColor)
-            drawBar(x - tile * 0.45f, nameY + tile * 0.14f, tile * 0.9f, tile * 0.075f,
+            drawTendencyDot(x - tile * 0.70f, nameY + tile * 0.06f, tile * 0.045f, nameColor)
+            drawBar(x - tile * 0.45f, nameY + tile * 0.12f, tile * 0.9f, tile * 0.075f,
                 player.hpRatio(), GameColors.HpGreen, Color(0xFF1B1B14))
         }
     })
@@ -257,7 +355,7 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
         val px = sx(state.px)
         val py = sy(state.py)
         val ratio = (state.levelFlashMs / 1600f).coerceIn(0f, 1f)
-        drawLevelUpPillar(px, py, tile, ratio, state.elapsedMs)
+        drawLevelUpPillar(px, py, tile, ratio, timeMs)
     }
 
     // 타격 스파크·방어막·광역 마법진 (글자보다 먼저)
@@ -265,10 +363,10 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
         val x = sx(effect.x)
         val y = sy(effect.y)
         when (effect.kind) {
-            EffectKind.SPARK -> drawSparkBurst(x, y, tile * 0.55f, effect.ageMs.toFloat() / effect.lifeMs, state.elapsedMs)
-            EffectKind.SHIELD -> drawHexShield(x, y, tile * 0.72f, Floating.alpha(effect), state.elapsedMs)
-            EffectKind.AOE -> drawGroundAoe(x, y, tile * 1.35f, effect.ageMs.toFloat() / effect.lifeMs, state.elapsedMs)
-            EffectKind.HEAL_CIRCLE -> drawHealCircle(x, y, tile * 1.1f, effect.ageMs.toFloat() / effect.lifeMs, state.elapsedMs)
+            EffectKind.SPARK -> drawSparkBurst(x, y, tile * 0.55f, effect.ageMs.toFloat() / effect.lifeMs, timeMs)
+            EffectKind.SHIELD -> drawHexShield(x, y, tile * 0.72f, Floating.alpha(effect), timeMs)
+            EffectKind.AOE -> drawGroundAoe(x, y, tile * 1.35f, effect.ageMs.toFloat() / effect.lifeMs, timeMs)
+            EffectKind.HEAL_CIRCLE -> drawHealCircle(x, y, tile * 1.1f, effect.ageMs.toFloat() / effect.lifeMs, timeMs)
             EffectKind.ICE -> drawIceBurst(x, y, tile * 0.6f, effect.ageMs.toFloat() / effect.lifeMs, effect.x.toFloat())
             EffectKind.LIGHTNING -> drawLightningBolt(x, y, tile, effect.ageMs.toFloat() / effect.lifeMs, effect.x.toFloat())
             EffectKind.SKILL -> drawCircle(
@@ -276,6 +374,8 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
                 tile * 0.12f,
                 Offset(x, y)
             )
+            EffectKind.CRESCENT -> drawCrescent(x, y, tile * 1.05f, effect.ageMs.toFloat() / effect.lifeMs)
+            EffectKind.ICE_LANCE -> drawIceLance(x, y, tile * 0.9f, effect.ageMs.toFloat() / effect.lifeMs)
             else -> Unit
         }
     }
@@ -283,7 +383,8 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
     // 피해 숫자·획득 문구
     for (effect in state.effects) {
         if (effect.kind == EffectKind.SPARK || effect.kind == EffectKind.SHIELD || effect.kind == EffectKind.AOE ||
-            effect.kind == EffectKind.HEAL_CIRCLE || effect.kind == EffectKind.ICE || effect.kind == EffectKind.LIGHTNING
+            effect.kind == EffectKind.HEAL_CIRCLE || effect.kind == EffectKind.ICE || effect.kind == EffectKind.LIGHTNING ||
+            effect.kind == EffectKind.CRESCENT || effect.kind == EffectKind.ICE_LANCE
         ) continue
         val x = sx(effect.x)
         val y = sy(effect.y) - tile * 0.2f
@@ -299,12 +400,11 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
             EffectKind.LEVEL -> Color(0xFFFFD75E) to 0.24f
             EffectKind.SKILL -> Color(0xFFFFB066) to 0.20f
             EffectKind.SPARK, EffectKind.SHIELD, EffectKind.AOE, EffectKind.HEAL_CIRCLE,
-            EffectKind.ICE, EffectKind.LIGHTNING -> Color.Transparent to 0.1f
+            EffectKind.ICE, EffectKind.LIGHTNING, EffectKind.CRESCENT, EffectKind.ICE_LANCE -> Color.Transparent to 0.1f
         }
         val text = effect.text
         if (text.isNotEmpty()) {
             if (effect.kind == EffectKind.CRIT) {
-                // 치명타: 어두운 외곽선을 깔아 한층 또렷하게
                 for (dx in intArrayOf(-2, 2)) {
                     for (dy in intArrayOf(-2, 2)) {
                         drawTextLabel(
@@ -348,7 +448,56 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
 
     // 존 이름
     drawTextLabel(textMeasurer, zone.name, centerX, tile * 0.55f, tile * 0.17f, Color(0xCCFFFFFF), center = true, bold = true)
-    if (revision < 0) drawRect(Color.Transparent)
+}
+
+/** 파워 슬래시의 붉은 초승달 검기. */
+private fun DrawScope.drawCrescent(x: Float, y: Float, radius: Float, progress: Float) {
+    val fade = (1f - progress).coerceIn(0f, 1f)
+    if (fade <= 0f) return
+    val grow = 0.85f + progress * 0.55f
+    drawSlash(
+        x, y, radius * grow, -28f,
+        Color(0xFFFF5A2A).copy(alpha = fade * 0.9f),
+        widthScale = 1.15f,
+        arcs = 2,
+        edge = Color(0xFFFFE0A0).copy(alpha = fade)
+    )
+    drawCircle(Color(0x88FFB066).copy(alpha = fade * 0.5f), radius * 0.25f * grow, Offset(x, y))
+}
+
+/** 아이스 스피어: 푸른 얼음 창이 박히는 모양. */
+private fun DrawScope.drawIceLance(x: Float, y: Float, radius: Float, progress: Float) {
+    val fade = (1f - progress).coerceIn(0f, 1f)
+    if (fade <= 0f) return
+    val len = radius * (0.6f + progress * 0.8f)
+    for (i in -1..1) {
+        val angle = (-0.35f + i * 0.35f).toDouble()
+        val tip = Offset(x + cos(angle).toFloat() * len, y + sin(angle).toFloat() * len * 0.7f)
+        val left = Offset(x + cos(angle + 0.22).toFloat() * len * 0.25f, y + sin(angle + 0.22).toFloat() * len * 0.25f)
+        val right = Offset(x + cos(angle - 0.22).toFloat() * len * 0.25f, y + sin(angle - 0.22).toFloat() * len * 0.25f)
+        val shard = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(left.x, left.y)
+            lineTo(right.x, right.y)
+            close()
+        }
+        drawPath(shard, Color(0xCCBFF6FF).copy(alpha = fade))
+        drawPath(shard, Color(0x99FFFFFF).copy(alpha = fade), style = Stroke(radius * 0.02f))
+    }
+    drawCircle(Color(0x66CFEFFF).copy(alpha = fade * 0.7f), len * 0.35f, Offset(x, y), style = Stroke(radius * 0.03f))
+}
+
+/** 지도 그림 위에 흐르는 물결(정지 화면처럼 보이지 않게). */
+private fun DrawScope.drawWaterGlint(cx: Float, cy: Float, tile: Float, timeMs: Long, tx: Int, ty: Int) {
+    val t = timeMs / 900.0 + tx * 0.8 + ty * 0.5
+    val shimmer = sin(t).toFloat()
+    drawLine(
+        Color(0x66CFEFFF).copy(alpha = 0.18f + 0.12f * (shimmer * 0.5f + 0.5f)),
+        Offset(cx - tile * 0.28f, cy + shimmer * tile * 0.05f),
+        Offset(cx + tile * 0.28f, cy + shimmer * tile * 0.05f),
+        tile * 0.03f,
+        StrokeCap.Round
+    )
 }
 
 // ------------------------------------------------------------------ 타일

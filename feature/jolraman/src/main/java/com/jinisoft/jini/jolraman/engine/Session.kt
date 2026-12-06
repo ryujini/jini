@@ -7,7 +7,7 @@ enum class LogTone { NORMAL, GOOD, BAD, LOOT, LEVEL }
 
 class LogEntry(val text: String, val tone: LogTone, val atMs: Long)
 
-enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL, SPARK, SHIELD, AOE, HEAL_CIRCLE, ICE, LIGHTNING }
+enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL, SPARK, SHIELD, AOE, HEAL_CIRCLE, ICE, LIGHTNING, CRESCENT, ICE_LANCE }
 
 class Effect(
     val kind: EffectKind,
@@ -32,7 +32,7 @@ class GameState(
     val warehouse: Inventory = Inventory(40),
     var zoneId: String = Zones.VILLAGE,
     var px: Double = 19.5,
-    var py: Double = 28.5
+    var py: Double = 26.0
 ) {
     var zone: Zone = Zones.of(zoneId)
 
@@ -68,6 +68,16 @@ class GameState(
 
     /** 소리·진동 설정. 세이브 파일에 함께 저장됩니다. */
     val settings: GameSettings = GameSettings()
+
+    /** 메인 퀘스트 진행(세이브에 적힘). */
+    val questLog: QuestLog = QuestLog()
+
+    /** 스킬 쿨타임(세이브에 적지 않음). */
+    val skills: SkillBook = SkillBook()
+
+    fun skillRemaining(kind: SkillKind): Long = skills.remaining(kind, elapsedMs)
+    fun skillReady(kind: SkillKind): Boolean = skills.ready(kind, elapsedMs)
+    fun skillRatio(kind: SkillKind): Float = skills.ratio(kind, elapsedMs)
 
     /** 엔진이 알린 감각 신호. 화면이 매 프레임 비워 가며 소리·진동으로 냅니다. */
     val cues: ArrayDeque<FxCue> = ArrayDeque()
@@ -244,6 +254,15 @@ sealed interface GameCommand {
 
     /** 가까이에 떨어진 물건을 한 번에 줍습니다. */
     data object PickUpAll : GameCommand
+
+    /** 스킬 버튼(검기·얼음창·힐). */
+    data class CastSkill(val kind: SkillKind) : GameCommand
+
+    /** 마을지기에게 구역 이동을 부탁합니다. */
+    data class TeleportTo(val zoneId: String) : GameCommand
+
+    /** 퀘스트 보상 받기. */
+    data object ClaimQuest : GameCommand
 }
 
 /**
@@ -369,8 +388,10 @@ class OfflineWorldEngine(
                 )
                 state.zoneId = Zones.VILLAGE
                 state.px = 19.5
-                state.py = 28.5
+                state.py = 26.0
                 state.zone = Zones.of(state.zoneId)
+                state.questLog.restore(0, 0, 0)
+                state.skills.reset()
                 state.spawnZoneMonsters()
                 state.log("${state.player.name} (${command.job.korean}) 캐릭터를 만들었습니다.", LogTone.LEVEL)
             }
@@ -378,6 +399,9 @@ class OfflineWorldEngine(
             is GameCommand.Deposit -> deposit(command.uid)
             is GameCommand.Withdraw -> withdraw(command.uid)
             GameCommand.PickUpAll -> pickUpAll()
+            is GameCommand.CastSkill -> castSkill(command.kind)
+            is GameCommand.TeleportTo -> teleportTo(command.zoneId)
+            GameCommand.ClaimQuest -> claimQuest()
             GameCommand.SaveNow -> onSaved?.invoke()
         }
     }
@@ -547,6 +571,7 @@ class OfflineWorldEngine(
         }
         state.player.kills++
         state.log("${target.def.name} 처치 · 경험치 +${target.def.exp}", LogTone.LOOT)
+        trackQuestKill(target.def.kind)
         target.respawnMs = if (target.def.boss) 45_000 else 9_000
     }
 
@@ -658,7 +683,7 @@ class OfflineWorldEngine(
         state.zoneId = Zones.VILLAGE
         state.zone = Zones.of(state.zoneId)
         state.px = 19.5
-        state.py = 27.5
+        state.py = 26.0
         state.zoneCooldownMs = 2000
         state.spawnZoneMonsters()
         state.log("마을에서 다시 일어났습니다. (경험치 -$penalty)", LogTone.NORMAL)
@@ -863,7 +888,7 @@ class OfflineWorldEngine(
         state.zoneId = Zones.VILLAGE
         state.zone = Zones.of(state.zoneId)
         state.px = 19.5
-        state.py = 27.5
+        state.py = 26.0
         state.zoneCooldownMs = 2000
         state.spawnZoneMonsters()
         state.cue(Feedback.portal)
@@ -926,6 +951,170 @@ class OfflineWorldEngine(
         state.effect(EffectKind.HEAL_CIRCLE, state.px, state.py, "", 1_100)
         state.cue(Feedback.heal)
         state.log("힐! HP +$amount", LogTone.GOOD)
+    }
+
+    // ------------------------------------------------------------------ 퀘스트
+
+    private fun trackQuestKill(kind: MonsterKind) {
+        val quest = state.questLog.current ?: return
+        if (!state.questLog.recordKill(kind)) return
+        if (state.questLog.claimable) {
+            state.cue(Feedback.levelUp)
+            state.log("퀘스트 목표 달성! [${quest.title}] 보상을 받으세요.", LogTone.LEVEL)
+        }
+    }
+
+    private fun claimQuest() {
+        val quest = state.questLog.current ?: run {
+            state.log("진행 중인 퀘스트가 없습니다.", LogTone.NORMAL)
+            return
+        }
+        if (!state.questLog.claimable) {
+            state.log("아직 목표를 채우지 못했습니다. (${quest.progressText(state.questLog.progress)})", LogTone.BAD)
+            return
+        }
+        val done = state.questLog.claim() ?: return
+        val result = QuestReward.grant(done, state.player, state.inventory)
+        state.cue(Feedback.levelUp)
+        state.shake(Feedback.levelUp.shakeMs, Feedback.levelUp.shakePower)
+        state.effect(EffectKind.LEVEL, state.px, state.py - 1.0, "QUEST CLEAR!", 1_800)
+        state.log("퀘스트 완료! [${done.title}] · ${done.rewardText()}", LogTone.LEVEL)
+        if (!result.itemAdded) state.log("가방이 가득 차 보상 아이템을 받지 못했습니다.", LogTone.BAD)
+        state.questLog.current?.let {
+            state.log("새 퀘스트: [${it.title}] ${it.summary}", LogTone.GOOD)
+        } ?: state.log("메인 퀘스트를 모두 마쳤습니다. 전설의 왕좌가 당신의 것입니다.", LogTone.LEVEL)
+    }
+
+    // ------------------------------------------------------------------ 스킬
+
+    private fun castSkill(kind: SkillKind) {
+        if (state.dead) return
+        if (!Skills.unlocked(kind, state.player.level)) {
+            state.log("${kind.korean}은(는) 레벨 ${if (kind == SkillKind.ICE_SPEAR) 3 else 2} 부터 쓸 수 있습니다.", LogTone.BAD)
+            return
+        }
+        if (!state.skillReady(kind)) {
+            state.log("${kind.korean} 재사용 대기 중입니다.", LogTone.BAD)
+            return
+        }
+        if (state.player.mp < kind.mpCost) {
+            state.log("마나가 모자랍니다. (필요 MP ${kind.mpCost})", LogTone.BAD)
+            return
+        }
+        when (kind) {
+            SkillKind.HEALING -> {
+                if (state.player.hp >= state.player.maxHp()) {
+                    state.log("이미 HP 가 가득합니다.", LogTone.NORMAL)
+                    return
+                }
+                state.player.spendMana(kind.mpCost)
+                state.skills.start(kind, state.elapsedMs)
+                val amount = Skills.healAmount(state.player)
+                state.player.heal(amount)
+                state.effect(EffectKind.HEAL, state.px, state.py - 0.8, "+$amount")
+                state.effect(EffectKind.HEAL_CIRCLE, state.px, state.py, "", 1_200)
+                state.effect(EffectKind.SHIELD, state.px, state.py - 0.45, "", 1_000)
+                state.cue(Feedback.heal)
+                state.log("힐링! HP +$amount", LogTone.GOOD)
+            }
+            SkillKind.POWER_SLASH -> {
+                val range = state.player.job.attackRange + kind.extraRange
+                val target = state.autoTargetUid?.let { uid -> state.monsters.firstOrNull { it.uid == uid && it.alive } }
+                    ?: state.nearestMonster(maxDistance = range + 1.0)
+                if (target == null) {
+                    state.log("검기를 날릴 대상이 없습니다.", LogTone.BAD)
+                    return
+                }
+                state.player.spendMana(kind.mpCost)
+                state.skills.start(kind, state.elapsedMs)
+                state.facingX = target.x - state.px
+                state.facingY = target.y - state.py
+                state.attackCooldownMs = 420
+                val damage = Skills.powerSlashDamage(state.player, state.equipment)
+                applySkillDamage(target, damage, EffectKind.CRESCENT)
+                state.effect(EffectKind.AOE, target.x, target.y, "", 640)
+                state.cue(Feedback.fireball)
+                state.shake(Feedback.fireball.shakeMs, Feedback.fireball.shakePower)
+                state.log("파워 슬래시! ${target.def.name} 에게 $damage 피해", LogTone.NORMAL)
+            }
+            SkillKind.ICE_SPEAR -> {
+                val target = state.nearestMonster(maxDistance = 4.6 + kind.extraRange)
+                if (target == null) {
+                    state.log("창을 던질 대상이 없습니다.", LogTone.BAD)
+                    return
+                }
+                state.player.spendMana(kind.mpCost)
+                state.skills.start(kind, state.elapsedMs)
+                state.facingX = target.x - state.px
+                state.facingY = target.y - state.py
+                state.attackCooldownMs = 520
+                val damage = Skills.iceSpearDamage(state.player, state.equipment)
+                applySkillDamage(target, damage, EffectKind.ICE_LANCE)
+                state.cue(Feedback.fireball)
+                state.log("아이스 스피어! ${target.def.name} 에게 $damage 피해", LogTone.NORMAL)
+            }
+        }
+    }
+
+    /** 스킬 피해를 적용하고, 죽으면 처치 보상까지 처리합니다. */
+    private fun applySkillDamage(target: MonsterState, damage: Int, effect: EffectKind) {
+        val critical = rng.nextDouble() < Combat.critChance(state.player.dex)
+        val total = if (critical) damage * 2 else damage
+        target.hp -= total
+        target.chasing = true
+        target.hitFlashMs = 260
+        val knock = Knockback.impulse(state.px, state.py, target.x, target.y, if (critical) 0.6 else 0.4)
+        target.knockX = knock.first
+        target.knockY = knock.second
+        state.effect(effect, target.x, target.y - 0.35, "", 420)
+        state.effect(
+            if (critical) EffectKind.CRIT else EffectKind.DAMAGE,
+            target.x,
+            target.y - 0.5,
+            if (critical) "CRITICAL! -$total" else "-$total"
+        )
+        if (target.hp <= 0) killMonster(target)
+    }
+
+    // ------------------------------------------------------------------ 구역 이동
+
+    private fun teleportTo(zoneId: String) {
+        if (state.zoneId == zoneId) {
+            state.log("이미 ${state.zone.name}에 있습니다.", LogTone.NORMAL)
+            return
+        }
+        val target = when (zoneId) {
+            Zones.FIELD, Zones.DUNGEON -> Zones.of(zoneId)
+            else -> Zones.of(Zones.VILLAGE)
+        }
+        if (state.zoneId != Zones.VILLAGE) {
+            // 마을 밖에서는 마을지기의 빛을 받을 수 없습니다.
+            if (state.npcNear(2.6)?.role != NpcRole.TELEPORTER) {
+                state.log("마을지기 곁에서만 순간이동할 수 있습니다.", LogTone.BAD)
+                return
+            }
+        }
+        val cost = if (target.id == Zones.VILLAGE) 0L else 500L
+        if (state.player.adena < cost) {
+            state.log("아데나가 모자랍니다. (필요 ${cost})", LogTone.BAD)
+            return
+        }
+        state.player.adena -= cost
+        state.zoneId = target.id
+        state.zone = target
+        val (x, y) = when (target.id) {
+            Zones.FIELD -> 23.5 to 4.5
+            Zones.DUNGEON -> 19.5 to 5.5
+            else -> 19.5 to 26.0
+        }
+        state.px = x
+        state.py = y
+        state.zoneCooldownMs = 2_500
+        state.autoPathTarget = null
+        state.spawnZoneMonsters()
+        state.cue(Feedback.portal)
+        val fee = if (cost > 0) " (${cost} 아데나)" else ""
+        state.log("마을지기의 빛을 타고 ${target.name}(으)로 이동했습니다.$fee", LogTone.GOOD)
     }
 
     // ------------------------------------------------------------------ 장비·강화·창고
@@ -1012,6 +1201,7 @@ class OfflineWorldEngine(
             if (tier == EnhanceTier.LEGEND) {
                 state.log("전설 등급! ${stack.name} — 무기가 눈부시게 빛납니다.", LogTone.LEVEL)
             }
+            state.questLog.recordEnhance()
         }
         if (result.attempted && result.destroyed) {
             state.enhanceFlashMs = 1800
