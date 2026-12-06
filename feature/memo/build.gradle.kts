@@ -83,4 +83,9 @@ dependencies {
 
     implementation("com.google.mlkit:digital-ink-recognition:18.1.0")
     implementation("com.google.android.gms:play-services-mlkit-text-recognition-korean:16.0.0")
+
+    // 근거리 전송(ACK 순서·약속한 프레임·Wi-Fi Direct 분기) 단위 테스트
+    testImplementation("junit:junit:4.13.2")
+    // JVM 단위 테스트에서는 안드로이드의 org.json 스텁 대신 실제 구현을 씁니다.
+    testImplementation("org.json:json:20240303")
 }

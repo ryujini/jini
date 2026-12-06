@@ -252,12 +252,19 @@ class NearbyReceiveService : Service() {
             }
         }
 
-        /** 설정이 켜져 있으면 앱을 열 때 서비스가 살아 있게 합니다. */
-        fun ensureRunning(context: Context) {
+        /**
+         * 앱이 켜지거나 앞으로 올 때 서비스가 살아 있게 합니다.
+         *
+         * '근거리 수신 대기'는 기본값이 켜짐이라, 설정을 한 번도 만지지 않은 폰도
+         * 앱을 열기만 하면 받을 수 있습니다(사용자가 직접 끈 경우는 그대로 꺼둡니다).
+         * 블루투스·Wi-Fi 권한이 허용돼 있을 때만 시작합니다.
+         */
+        fun ensureRunning(context: Context): Boolean {
             val settings = SettingsStore(context).load()
-            if (!settings.nearbyReceiveEnabled) return
-            if (!NearbyPermissions.granted(context)) return
-            start(context)
+            if (!NearbyAutoStart.shouldStart(settings.nearbyReceiveEnabled, NearbyPermissions.granted(context))) {
+                return false
+            }
+            return start(context)
         }
     }
 }

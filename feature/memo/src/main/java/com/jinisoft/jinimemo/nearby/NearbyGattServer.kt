@@ -114,7 +114,7 @@ class NearbyGattServer(
     }
 
     @SuppressLint("MissingPermission")
-    private fun startAdvertising(adapter: android.bluetooth.BluetoothAdapter) {
+    private fun startAdvertising(adapter: android.bluetooth.BluetoothAdapter, includeDeviceName: Boolean = true) {
         advertiser = adapter.bluetoothLeAdvertiser ?: run {
             Log.w(TAG, "이 폰은 블루투스 광고를 지원하지 않습니다.")
             return
@@ -129,8 +129,10 @@ class NearbyGattServer(
             .addServiceUuid(ParcelUuid(NearbyIds.SERVICE))
             .setIncludeDeviceName(false)
             .build()
+        // 기기 이름(삼성 폰은 'SM-S921N' 처럼 길게 붙습니다)은 광고 패킷 크기를 넘기기 쉽습니다.
+        // 넘기면 DataTooLarge 로 광고가 아예 죽으므로, 실패하면 이름을 빼고 다시 시도합니다.
         val scanResponse = AdvertiseData.Builder()
-            .setIncludeDeviceName(true)
+            .setIncludeDeviceName(includeDeviceName)
             .build()
         try {
             advertiser?.startAdvertising(
@@ -139,10 +141,24 @@ class NearbyGattServer(
                 scanResponse,
                 object : AdvertiseCallback() {
                     override fun onStartSuccess(settingsInEffect: AdvertiseSettings?) {
-                        Log.i(TAG, "근거리 수신 대기를 시작했습니다.")
+                        Log.i(
+                            TAG,
+                            if (includeDeviceName) "근거리 수신 대기를 시작했습니다."
+                            else "근거리 수신 대기를 시작했습니다(기기 이름 없이).",
+                        )
                     }
 
                     override fun onStartFailure(errorCode: Int) {
+                        if (includeDeviceName && errorCode == AdvertiseCallback.ADVERTISE_FAILED_DATA_TOO_LARGE) {
+                            Log.w(TAG, "기기 이름까지 광고에 넣을 수 없습니다. 이름 없이 다시 광고합니다.")
+                            try {
+                                advertiser?.stopAdvertising(object : AdvertiseCallback() {})
+                            } catch (e: Exception) {
+                                // 아직 시작 전이면 그만입니다.
+                            }
+                            startAdvertising(adapter, includeDeviceName = false)
+                            return
+                        }
                         lastError = advertiseError(errorCode)
                         Log.w(TAG, "광고를 시작하지 못했습니다: $errorCode")
                     }

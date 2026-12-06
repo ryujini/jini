@@ -214,7 +214,7 @@ fun SettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            if (state.nearbyReceiveEnabled) "켜짐 · 앱을 닫아도 근처 폰의 메모를 받습니다."
+                            if (state.nearbyReceiveEnabled) "켜짐 · 앱을 열면 저절로 시작하고, 앱을 닫아도 근처 폰의 메모를 받습니다."
                             else "꺼짐 · 켜면 블루투스로 들어오는 메모를 받습니다.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

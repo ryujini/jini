@@ -83,11 +83,19 @@ data class AppSettings(
     val widgetNoteId: String = "",
     /**
      * 근거리 수신 대기(v1.2.0). 켜면 앱을 닫아도 블루투스로 들어오는 메모를 받습니다.
+     *
+     * 처음 쓰는 폰도 설정을 건드리지 않고 바로 받을 수 있게 기본값을 켜 둡니다.
+     * 사용자가 직접 끈 경우(저장된 값이 false)에는 그 선택을 그대로 따릅니다.
      */
-    val nearbyReceiveEnabled: Boolean = false,
+    val nearbyReceiveEnabled: Boolean = NEARBY_RECEIVE_DEFAULT,
     /** 근거리에서 상대 폰을 '바로 옆'으로 볼 신호 세기 민감도. */
     val nearbySensitivity: NearbySensitivity = NearbySensitivity.NORMAL,
 ) {
+    companion object {
+        /** 근거리 수신 대기 기본값 — 토글을 매번 켜지 않아도 되게 처음부터 켜 둡니다. */
+        const val NEARBY_RECEIVE_DEFAULT = true
+    }
+
     /** 설정에 내 키가 저장되어 있는지. */
     val geminiKeySaved: Boolean get() = geminiKey.isNotBlank()
 
@@ -117,7 +125,7 @@ class SettingsStore(context: Context) {
             geminiKey = prefs.getString(KEY_GEMINI, "").orEmpty(),
             internetAllowed = prefs.getBoolean(KEY_INTERNET, true),
             widgetNoteId = prefs.getString(KEY_WIDGET_NOTE, "").orEmpty(),
-            nearbyReceiveEnabled = prefs.getBoolean(KEY_NEARBY_RECEIVE, false),
+            nearbyReceiveEnabled = prefs.getBoolean(KEY_NEARBY_RECEIVE, AppSettings.NEARBY_RECEIVE_DEFAULT),
             nearbySensitivity = NearbySensitivity.fromStored(prefs.getString(KEY_NEARBY_SENSITIVITY, null)),
         )
         // 서비스·화면이 어디서 읽든 같은 값을 보도록 바로 옮겨 둡니다.

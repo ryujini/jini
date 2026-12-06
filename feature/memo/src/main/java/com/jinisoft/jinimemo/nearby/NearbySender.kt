@@ -251,8 +251,14 @@ class NearbySender(private val context: Context) {
         startOffset: Long,
     ): Boolean {
         val data = link.data ?: return false
+        // MTU 협상(요청한 크기로 바꾸는 일)이 끝나기 전에 기본값(23)으로 판정하면
+        // 멀쩡한 폰인데도 성급히 Wi-Fi Direct 로 넘어갑니다. 잠깐 기다린 뒤 봅니다.
+        link.awaitMtuSettled(2_500L)
         // 한 번에 쓸 수 있는 양이 우리 프레임보다 작으면 억지로 보내지 않고 Wi-Fi Direct 로 넘깁니다.
-        if (!BleChunk.usable(link.mtu)) return false
+        if (!BleChunk.usable(link.mtu)) {
+            Log.i(TAG, "블루투스 MTU(${link.mtu})로는 프레임을 실을 수 없습니다.")
+            return false
+        }
         var offset = startOffset
         val chunk = BleChunk.chunkSize(link.mtu)
         while (offset < packed.totalBytes) {
@@ -268,8 +274,11 @@ class NearbySender(private val context: Context) {
         }
         val control = link.control ?: return false
         if (!link.write(control, NearbyProtocol.done(NearbyDone(packed.totalBytes, sha)))) return false
-        val ack = link.awaitAck(10_000L)
-        return ack == null || ack.status == AckStatus.COMPLETE
+        // 다 보낸 뒤에는 완료(COMPLETE) 또는 거절(FAILED)이 올 때까지 기다립니다.
+        // 인사에 대한 옛 ACK(MORE)는 awaitAck 이 이미 꺼내 갔고, 그 사이에 MORE 가 또 와도
+        // awaitFinalAck 이 버리고 계속 기다립니다(예전에는 옛 MORE 를 완료 응답으로 착각했습니다).
+        val ack = link.awaitFinalAck(10_000L)
+        return AckPolicy.countsAsSent(ack)
     }
 
     // -- Wi-Fi Direct ------------------------------------------------------
@@ -427,8 +436,16 @@ class NearbySender(private val context: Context) {
         @Volatile
         private var writeStatus: Int? = null
 
+        /** 받는 쪽 ACK 을 한 번씩만 꺼내 쓰는 곳(옛 ACK 를 다시 읽지 않게). */
+        private val acks = AckInbox()
+
+        /** MTU 협상이 끝났는지(콜백이 왔거나, 요청 자체가 안 되는 폰). */
         @Volatile
-        private var ackFrame: NearbyAck? = null
+        private var mtuSettled = false
+
+        /** 서비스를 찾은 시각(MTU 콜백이 끝내 오지 않는 폰을 위한 안전장치). */
+        @Volatile
+        private var discoveredAt = 0L
 
         @Volatile
         var mtu: Int = 23
@@ -457,9 +474,28 @@ class NearbySender(private val context: Context) {
             while (System.currentTimeMillis() < deadline) {
                 if (ready) return true
                 if (closed || cancelled) return false
+                // 서비스는 찾았는데 MTU 콜백이 오지 않는 폰이 있습니다.
+                // 그대로 두면 영영 준비되지 않으므로, 잠시 뒤에는 지금 MTU 로 진행합니다.
+                val found = discoveredAt
+                if (!mtuSettled && found > 0L && System.currentTimeMillis() - found >= MTU_CALLBACK_WAIT_MS) {
+                    mtuSettled = true
+                    ready = true
+                    return true
+                }
                 delay(100L)
             }
             return ready
+        }
+
+        /** MTU 협상이 끝날 때까지 잠깐 기다립니다(끝나지 않으면 false). */
+        suspend fun awaitMtuSettled(timeoutMs: Long): Boolean {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                if (mtuSettled) return true
+                if (closed || cancelled) return false
+                delay(50L)
+            }
+            return mtuSettled
         }
 
         suspend fun write(characteristic: BluetoothGattCharacteristic, bytes: ByteArray): Boolean {
@@ -493,15 +529,32 @@ class NearbySender(private val context: Context) {
             return false
         }
 
-        /** 받는 쪽이 알려 주는 다음 위치를 기다립니다(없으면 null). */
+        /**
+         * 받는 쪽이 알려 주는 다음 위치를 기다립니다(없으면 null).
+         * 꺼낸 ACK 는 비워 두어, 다음에 기다릴 때 옛 ACK 가 다시 나오지 않습니다.
+         */
         suspend fun awaitAck(timeoutMs: Long): NearbyAck? {
             val deadline = System.currentTimeMillis() + timeoutMs
             while (System.currentTimeMillis() < deadline) {
-                ackFrame?.let { return it }
+                acks.poll()?.let { return it }
                 if (closed) return null
                 delay(50L)
             }
-            return null
+            return acks.poll()
+        }
+
+        /**
+         * 완료(COMPLETE)·거절(FAILED) 응답을 기다립니다.
+         * 그 사이에 오는 진행 응답(MORE)은 버리고 계속 기다립니다(없으면 null).
+         */
+        suspend fun awaitFinalAck(timeoutMs: Long): NearbyAck? {
+            val deadline = System.currentTimeMillis() + timeoutMs
+            while (System.currentTimeMillis() < deadline) {
+                acks.pollFinal()?.let { return it }
+                if (closed) return null
+                delay(50L)
+            }
+            return acks.pollFinal()
         }
 
         fun close() {
@@ -554,12 +607,15 @@ class NearbySender(private val context: Context) {
             }
             control = controlCharacteristic
             data = dataCharacteristic
+            discoveredAt = System.currentTimeMillis()
             val raised = try {
                 connection.requestMtu(517)
             } catch (e: Exception) {
                 false
             }
             if (!raised) {
+                // 이 폰이 MTU 를 못 키우면 기본값(23) 그대로 진행합니다.
+                mtuSettled = true
                 ready = true
             }
             enableNotifications(connection, controlCharacteristic)
@@ -567,6 +623,7 @@ class NearbySender(private val context: Context) {
 
         override fun onMtuChanged(gatt: BluetoothGatt?, mtu: Int, status: Int) {
             this.mtu = if (status == BluetoothGatt.GATT_SUCCESS) mtu else 23
+            mtuSettled = true
             ready = true
         }
 
@@ -600,11 +657,13 @@ class NearbySender(private val context: Context) {
         private fun handleNotification(value: ByteArray) {
             val frame = NearbyProtocol.parse(value) ?: return
             when (frame.kind) {
-                NearbyFrame.ACK -> ackFrame = NearbyProtocol.decodeAck(frame)
-                NearbyFrame.ERROR -> ackFrame = NearbyAck(
-                    status = AckStatus.FAILED,
-                    offset = 0L,
-                    message = NearbyProtocol.decodeError(frame).orEmpty(),
+                NearbyFrame.ACK -> NearbyProtocol.decodeAck(frame)?.let { acks.offer(it) }
+                NearbyFrame.ERROR -> acks.offer(
+                    NearbyAck(
+                        status = AckStatus.FAILED,
+                        offset = 0L,
+                        message = NearbyProtocol.decodeError(frame).orEmpty(),
+                    )
                 )
             }
         }
@@ -630,5 +689,8 @@ class NearbySender(private val context: Context) {
     private companion object {
         const val TAG = "NearbySender"
         const val SCAN_TIMEOUT_MS = 30_000L
+
+        /** 서비스를 찾은 뒤 MTU 콜백을 이만큼 기다려도 오지 않으면 지금 MTU 로 진행합니다. */
+        const val MTU_CALLBACK_WAIT_MS = 3_000L
     }
 }

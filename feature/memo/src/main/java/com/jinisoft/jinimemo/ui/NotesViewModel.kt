@@ -251,8 +251,8 @@ data class NotesUiState(
     /** 홈 화면 위젯에 고정해 보여 줄 메모 ID(비어 있으면 최근 메모). */
     val widgetNoteId: String = "",
 
-    /** 근거리 수신 대기 상태(v1.2.0). */
-    val nearbyReceiveEnabled: Boolean = false,
+    /** 근거리 수신 대기 상태(v1.2.0). 기본값 켜짐(설정을 건드리지 않아도 받을 수 있게). */
+    val nearbyReceiveEnabled: Boolean = AppSettings.NEARBY_RECEIVE_DEFAULT,
     val nearbySensitivity: NearbySensitivity = NearbySensitivity.NORMAL,
     /** 근거리 수신 대기 안내 문구(권한이 없거나 블루투스가 꺼졌을 때). */
     val nearbyStatus: String = "",

@@ -402,6 +402,7 @@ class MainActivity : ComponentActivity() {
         // 새 버전을 미리 받아 두었다는 알림을 보여 주려면 알림 권한이 필요합니다(인터넷을 쓰는 경우에만).
         if (viewModel.state.value.internetAllowed) askNotificationPermissionIfNeeded()
         // 설정에서 근거리 수신 대기를 켜 두었으면 서비스가 살아 있게 합니다.
+        // (기본값이 켜짐이라, 설정을 건드리지 않은 폰도 앱을 열면 바로 받을 수 있습니다.)
         NearbyReceiveService.ensureRunning(this)
     }
 
@@ -444,6 +445,8 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         // 다시 앞으로 나오면 다른 폰에서 온 변경을 확인합니다.
         viewModel.refreshNow()
+        // 앞으로 나올 때마다 수신 대기가 살아 있는지 확인합니다(설정이 켜져 있고 권한이 있으면 자동 시작).
+        NearbyReceiveService.ensureRunning(this)
     }
 
     companion object {
