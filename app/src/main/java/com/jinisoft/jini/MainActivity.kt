@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -242,34 +243,38 @@ private fun CompactFeatureTile(
         enabled = !locked,
         contentPadding = PaddingValues(horizontal = 11.dp, vertical = 9.dp)
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            JiniMedallion(feature.displayName, feature.iconKey, size = 32)
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = feature.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false)
-            )
-            if (locked) {
-                Spacer(Modifier.width(4.dp))
+        // 2026-12-06 (이슈 #4): 예전에는 이 안이 Box 라서 제목 줄과 설명이 **같은 자리에 겹쳐**
+        // 그려졌습니다. 세로 Column 으로 묶어 제목·설명이 위아래로 나뉘어 보이게 합니다.
+        Column(Modifier.fillMaxWidth().heightIn(min = 56.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                JiniMedallion(feature.displayName, feature.iconKey, size = 32)
+                Spacer(Modifier.width(8.dp))
                 Text(
-                    text = "잠금",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = strong
+                    text = feature.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
+                if (locked) {
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "잠금",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = strong
+                    )
+                }
             }
+            Spacer(Modifier.height(5.dp))
+            Text(
+                text = if (locked) JiniAndroidVersions.label(feature.requiredApiLevel) else feature.description,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 14.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
-        Spacer(Modifier.height(4.dp))
-        Text(
-            text = if (locked) JiniAndroidVersions.label(feature.requiredApiLevel) else feature.description,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp, lineHeight = 14.sp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }
 

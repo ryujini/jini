@@ -105,7 +105,9 @@ object CrashIssueBuilder {
         entry: CrashLogEntry,
         versionName: String,
         versionCode: Int,
-        fingerprint: String
+        fingerprint: String,
+        /** v1.0.16 (이슈 #5): 사진을 올려 받은 주소(또는 기기 저장 위치 안내) 한 줄씩. */
+        attachmentLines: List<String> = emptyList()
     ): String {
         val stack = entry.stacktrace.ifBlank { "(스택트레이스 없음)" }
         val trimmed = stack.length > BODY_STACK_LIMIT
@@ -138,14 +140,24 @@ object CrashIssueBuilder {
             appendLine(shown)
             if (trimmed) appendLine("… (${stack.length - BODY_STACK_LIMIT}자 생략)")
             appendLine(FENCE)
+            if (attachmentLines.isNotEmpty()) {
+                appendLine()
+                appendLine("### 첨부 사진")
+                attachmentLines.forEach { appendLine(it) }
+            }
         }
     }
 
-    fun build(entry: CrashLogEntry, versionName: String, versionCode: Int): CrashIssuePayload {
+    fun build(
+        entry: CrashLogEntry,
+        versionName: String,
+        versionCode: Int,
+        attachmentLines: List<String> = emptyList()
+    ): CrashIssuePayload {
         val fingerprint = fingerprint(entry)
         return CrashIssuePayload(
             title = title(entry, versionName, versionCode),
-            body = body(entry, versionName, versionCode, fingerprint),
+            body = body(entry, versionName, versionCode, fingerprint, attachmentLines),
             labels = listOf(LABEL),
             fingerprint = fingerprint
         )

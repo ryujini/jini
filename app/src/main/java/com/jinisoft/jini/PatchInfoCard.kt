@@ -1,6 +1,9 @@
 package com.jinisoft.jini
 
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -11,13 +14,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -25,10 +31,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -38,6 +48,10 @@ import androidx.compose.ui.unit.sp
 import com.jinisoft.jini.core.ui.JiniCard
 import com.jinisoft.jini.core.ui.JiniPill
 import com.jinisoft.jini.core.ui.PillTone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 
 /**
  * v1.0.14: 홈 화면 아래 **패치 정보** 카드.
@@ -66,6 +80,37 @@ fun PatchInfoCard(
     var failReason by remember { mutableStateOf("") }
     var improvement by remember { mutableStateOf("") }
     var saved by remember { mutableStateOf(store.improvements()) }
+    // v1.0.16 (이슈 #5): 개선사항에 붙이는 사진(최대 3장).
+    var photos by remember { mutableStateOf<List<PickedPhoto>>(emptyList()) }
+    var pickingPhoto by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
+    // 갤러리·사진 선택은 권한 없이 열립니다(Android 17 까지 그대로 동작하는 방식).
+    val pickPhoto = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        if (photos.size >= PatchPhotos.MAX_COUNT) {
+            Toast.makeText(context, "사진은 ${PatchPhotos.MAX_COUNT}장까지 붙일 수 있습니다", Toast.LENGTH_SHORT).show()
+            return@rememberLauncherForActivityResult
+        }
+        if (pickingPhoto) return@rememberLauncherForActivityResult
+        pickingPhoto = true
+        scope.launch {
+            val picked = withContext(Dispatchers.IO) {
+                val file = PatchPhotos.import(context, uri)
+                val bitmap = file?.let { PatchPhotos.thumbnail(it) }
+                if (file != null && bitmap != null) PickedPhoto(file, bitmap) else {
+                    file?.delete()
+                    null
+                }
+            }
+            pickingPhoto = false
+            if (picked != null) {
+                photos = photos + picked
+            } else {
+                Toast.makeText(context, "사진을 붙이지 못했습니다", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
 
     JiniCard {
         Column {
@@ -163,6 +208,59 @@ fun PatchInfoCard(
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Default),
                 modifier = Modifier.fillMaxWidth()
             )
+
+            // v1.0.16 (이슈 #5): 사진 첨부 — 고른 사진의 썸네일과 [✕] 삭제를 보여 줍니다.
+            Spacer(Modifier.height(6.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OutlinedButton(
+                    onClick = { pickPhoto.launch("image/*") },
+                    enabled = !pickingPhoto && photos.size < PatchPhotos.MAX_COUNT
+                ) {
+                    Text("📷 사진 첨부", maxLines = 1, softWrap = false)
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = if (pickingPhoto) "사진 준비 중…"
+                    else "${photos.size}/${PatchPhotos.MAX_COUNT}장 · 화면 캡처나 사진을 붙일 수 있습니다",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2
+                )
+            }
+            if (photos.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    photos.forEachIndexed { index, photo ->
+                        Box {
+                            Image(
+                                bitmap = photo.bitmap,
+                                contentDescription = "첨부 사진 ${index + 1}",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(64.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(2.dp)
+                                    .size(20.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.scrim.copy(alpha = 0.55f))
+                                    .clickable {
+                                        runCatching { photo.file.delete() }
+                                        photos = photos.filterIndexed { i, _ -> i != index }
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text("✕", fontSize = 11.sp, color = Color.White)
+                            }
+                        }
+                    }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(
@@ -170,13 +268,16 @@ fun PatchInfoCard(
                         if (improvement.isBlank()) {
                             Toast.makeText(context, "적을 내용이 없습니다", Toast.LENGTH_SHORT).show()
                         } else {
-                            val file = store.addImprovement(improvement)
+                            val attached = photos.map { it.file }
+                            val file = store.addImprovement(improvement, attached)
                             saved = store.improvements()
                             improvement = ""
+                            photos = emptyList()
                             val where = if (file != null) "오류 기록($file)" else "기기 기록"
+                            val photoText = if (attached.isNotEmpty()) " · 사진 ${attached.size}장" else ""
                             Toast.makeText(
                                 context,
-                                "개선사항을 저장했습니다 · $where · Download/Jini",
+                                "개선사항을 저장했습니다 · $where$photoText · Download/Jini",
                                 Toast.LENGTH_LONG
                             ).show()
                         }
@@ -274,6 +375,9 @@ fun PatchInfoCard(
         }
     }
 }
+
+/** 개선사항에 붙인 사진 한 장(저장된 파일 + 목록용 썸네일). */
+private data class PickedPhoto(val file: File, val bitmap: ImageBitmap)
 
 /** [성공]·[실패] 작은 알약 단추. 고른 쪽만 색이 채워집니다. */
 @Composable

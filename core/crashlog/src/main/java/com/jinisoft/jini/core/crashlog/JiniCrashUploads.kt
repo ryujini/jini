@@ -75,7 +75,9 @@ object JiniCrashUploads {
             transport = GitHubIssueTransport(),
             token = token,
             versionName = BuildConfig.VERSION_NAME,
-            versionCode = BuildConfig.VERSION_CODE
+            versionCode = BuildConfig.VERSION_CODE,
+            repo = BuildConfig.CRASH_REPORT_REPO,
+            attachmentUploader = GitHubContentsAttachmentUploader()
         )
         val report = runCatching { uploader.uploadPending() }
             .getOrElse { t ->

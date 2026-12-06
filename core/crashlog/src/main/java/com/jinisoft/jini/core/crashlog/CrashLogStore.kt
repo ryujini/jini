@@ -26,7 +26,9 @@ data class CrashLogEntry(
     val deviceInfo: String,
     val summary: String,
     val stacktrace: String,
-    val note: String = ""
+    val note: String = "",
+    /** v1.0.16 (이슈 #5): 함께 남긴 사진 파일 이름들(`logs/attachments/` 안). */
+    val attachments: List<String> = emptyList()
 ) {
     val timeLabel: String
         get() = LABEL_FORMAT.format(Instant.ofEpochMilli(timestampMillis))
@@ -77,7 +79,8 @@ class CrashLogStore(
         prefix: String = PREFIX,
         threadName: String = Thread.currentThread().name,
         appVersion: String = "",
-        deviceInfo: String = ""
+        deviceInfo: String = "",
+        attachments: List<String> = emptyList()
     ): File = write(
         module = module,
         summary = summary,
@@ -87,7 +90,8 @@ class CrashLogStore(
         deviceInfo = deviceInfo,
         note = note,
         body = body,
-        prefix = prefix
+        prefix = prefix,
+        attachments = attachments
     )
 
     fun save(
@@ -124,7 +128,8 @@ class CrashLogStore(
         deviceInfo: String,
         note: String,
         body: String,
-        prefix: String
+        prefix: String,
+        attachments: List<String> = emptyList()
     ): File {
         val now = clock()
         dir.mkdirs()
@@ -147,6 +152,9 @@ class CrashLogStore(
                 appendLine("device: $deviceInfo")
                 appendLine("summary: $summary")
                 if (note.isNotBlank()) appendLine("note: ${note.replace('\n', ' ')}")
+                if (attachments.isNotEmpty()) {
+                    appendLine("attachments: " + attachments.joinToString(","))
+                }
                 appendLine(STACK_MARK)
                 appendLine(body)
             }
@@ -226,9 +234,19 @@ class CrashLogStore(
             deviceInfo = fields["device"] ?: "",
             summary = fields["summary"] ?: "(요약 없음)",
             stacktrace = stack.toString().trimEnd(),
-            note = fields["note"] ?: ""
+            note = fields["note"] ?: "",
+            attachments = (fields["attachments"] ?: "")
+                .split(',')
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
         )
     }
+
+    /** v1.0.16 (이슈 #5): 기록에 붙인 사진을 두는 폴더(`filesDir/logs/attachments`). */
+    fun attachmentsDir(): File = File(dir, ATTACHMENTS_DIR)
+
+    /** 이름 하나로 사진 파일을 찾습니다(없으면 그 자리의 File — 부르는 쪽이 isFile 로 확인). */
+    fun attachmentFile(name: String): File = File(attachmentsDir(), File(name).name)
 
     private fun stampFormat() = SimpleDateFormat("yyyyMMdd-HHmmss-SSS", Locale.US)
 
@@ -251,8 +269,12 @@ class CrashLogStore(
         const val HEADER = "# 지니 오류 기록 v1"
         const val STACK_MARK = "--- stacktrace ---"
         private val KNOWN_KEYS = setOf(
-            "time", "epochMs", "module", "fatal", "thread", "app", "device", "summary", "note"
+            "time", "epochMs", "module", "fatal", "thread", "app", "device", "summary", "note",
+            "attachments"
         )
+
+        /** v1.0.16 (이슈 #5): 기록에 붙인 사진 폴더 이름. */
+        const val ATTACHMENTS_DIR = "attachments"
     }
 }
 

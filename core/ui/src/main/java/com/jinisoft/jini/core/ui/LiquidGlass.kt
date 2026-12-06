@@ -331,6 +331,12 @@ fun LiquidGlassSurface(
     /** 뒤쪽 바탕을 흐려 비출지. 기본은 끄고(가벼움), 떠 있는 조작부만 켭니다. */
     backdropBlur: Boolean = false,
     elevation: Dp = 12.dp,
+    /**
+     * 가독성 바탕. 뒤에 **글자**가 지나가는 자리(본문 위에 얹히는 목록 판·시트·툴바)는
+     * 유리만 그리면 뒤 글자가 비쳐 내 글자와 겹쳐 보입니다. 그럴 때 켜면 화면 표면색을
+     * 불투명에 가깝게 한 겹 더 깔아, 유리 느낌은 남기고 글자는 또렷하게 읽힙니다.
+     */
+    readability: Boolean = false,
     onClick: (() -> Unit)? = null,
     enabled: Boolean = true,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() },
@@ -402,6 +408,14 @@ fun LiquidGlassSurface(
         }
         // 2) 투명도·틴트
         Box(Modifier.matchParentSize().background(surfaceTint))
+        // 2-1) 가독성 바탕 — 뒤에 글자가 비쳐 겹쳐 보이지 않도록 표면색을 한 겹 더 깝니다.
+        if (readability) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .background(MaterialTheme.colorScheme.surface.copy(alpha = if (dark) 0.82f else 0.88f))
+            )
+        }
         // 3) 유리 위쪽 빛 번짐
         Box(Modifier.matchParentSize().background(LiquidGlass.sheen(dark)))
         // 4) 스페큘러 테두리
@@ -457,7 +471,9 @@ fun LiquidGlassTopBar(
         LiquidGlassSurface(
             shape = RoundedCornerShape(LiquidGlass.PillRadius),
             backdropBlur = true,
-            elevation = 16.dp
+            elevation = 16.dp,
+            // 떠 있는 툴바는 늘 내용 위에 얹히므로 뒤 글자가 비치지 않게 합니다.
+            readability = true
         ) {
             Row(
                 modifier = Modifier
@@ -553,7 +569,9 @@ fun LiquidGlassBottomBar(
         LiquidGlassSurface(
             shape = RoundedCornerShape(LiquidGlass.PillRadius),
             backdropBlur = true,
-            elevation = 18.dp
+            elevation = 18.dp,
+            // 바닥 조작부도 내용 위에 떠 있으므로 뒤 글자가 비치지 않게 합니다.
+            readability = true
         ) {
             Row(
                 modifier = Modifier
@@ -648,6 +666,8 @@ fun LiquidGlassSheet(
         shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
         backdropBlur = true,
         elevation = 22.dp,
+        // 본문 위로 올라오는 시트라 뒤 글자가 비치지 않게 합니다.
+        readability = true,
         content = content
     )
 }

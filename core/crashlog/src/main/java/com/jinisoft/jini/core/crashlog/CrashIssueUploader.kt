@@ -54,7 +54,9 @@ class CrashIssueUploader(
     private val versionName: String,
     private val versionCode: Int,
     private val repo: String = CrashIssueBuilder.REPO,
-    private val maxPerRun: Int = 10
+    private val maxPerRun: Int = 10,
+    /** v1.0.16 (이슈 #5): 기록에 붙인 사진을 저장소에 올리는 통로(없으면 기기 저장 위치만 적음). */
+    private val attachmentUploader: IssueAttachmentUploader? = null
 ) {
 
     /** 남아 있는 오류 중 아직 안 올린 것을 (최신 순으로) 올립니다. */
@@ -92,7 +94,12 @@ class CrashIssueUploader(
     fun upload(entry: CrashLogEntry, fingerprint: String = CrashIssueBuilder.fingerprint(entry)): CrashIssueResult {
         if (token.isBlank()) return CrashIssueResult.failure(0, "토큰 없음")
         if (marker.isUploaded(fingerprint)) return CrashIssueResult.success(0)
-        val payload = CrashIssueBuilder.build(entry, versionName, versionCode)
+        val payload = CrashIssueBuilder.build(
+            entry = entry,
+            versionName = versionName,
+            versionCode = versionCode,
+            attachmentLines = attachmentLines(entry, fingerprint)
+        )
         var result = transport.createIssue(repo, token, payload)
         if (!result.ok && result.status == CrashIssueResult.STATUS_UNPROCESSABLE && payload.labels.isNotEmpty()) {
             // 라벨이 저장소에 없으면 422 가 옵니다. 라벨 없이도 이슈는 만들 수 있습니다.
@@ -100,5 +107,44 @@ class CrashIssueUploader(
         }
         if (result.ok) marker.markUploaded(fingerprint)
         return result
+    }
+
+    /**
+     * v1.0.16 (이슈 #5): 기록에 붙인 사진을 본문에 널을 줄로 바꿉니다.
+     *
+     * 사진을 올릴 수 있는 빌드(토큰에 Contents 권한까지 있는 경우)에서는
+     * `![첨부사진](주소)` 로 본문에 바로 보이게 하고, 권한이 없거나 올리기가 실패하면
+     * 기기에 보관된 파일 이름을 적어 둡니다(기록이 깨지지 않게).
+     */
+    private fun attachmentLines(entry: CrashLogEntry, fingerprint: String): List<String> {
+        if (entry.attachments.isEmpty()) return emptyList()
+        val lines = ArrayList<String>()
+        entry.attachments.take(MAX_ATTACHMENTS).forEachIndexed { index, name ->
+            val file = store.attachmentFile(name)
+            val uploader = attachmentUploader
+            val uploaded = if (uploader != null && file.isFile && file.length() > 0L) {
+                runCatching {
+                    uploader.upload(
+                        repo = repo,
+                        token = token,
+                        attachment = IssueAttachment(name = file.name, file = file),
+                        tag = fingerprint.take(16)
+                    ).url
+                }.getOrNull()
+            } else {
+                null
+            }
+            lines += if (uploaded != null) {
+                "![첨부사진 ${index + 1}]($uploaded)"
+            } else {
+                "- 첨부사진 ${index + 1}: 기기에 보관됨 (오류 로그 폴더 attachments/$name)"
+            }
+        }
+        return lines
+    }
+
+    companion object {
+        /** 한 기록에 붙일 수 있는 사진 수(앱 화면과 같습니다). */
+        const val MAX_ATTACHMENTS = 3
     }
 }

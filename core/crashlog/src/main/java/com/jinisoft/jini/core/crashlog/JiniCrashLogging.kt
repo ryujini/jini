@@ -86,7 +86,9 @@ object JiniCrashLogging {
         summary: String,
         body: String,
         note: String = "",
-        prefix: String = CrashLogStore.PREFIX
+        prefix: String = CrashLogStore.PREFIX,
+        /** v1.0.16 (이슈 #5): 함께 남기는 사진 파일 이름(`logs/attachments/` 안). */
+        attachments: List<String> = emptyList()
     ): File? {
         if (!enabled) return null
         val target = store ?: return null
@@ -100,10 +102,14 @@ object JiniCrashLogging {
                 prefix = prefix,
                 threadName = Thread.currentThread().name,
                 appVersion = appVersion,
-                deviceInfo = deviceInfo
+                deviceInfo = deviceInfo,
+                attachments = attachments
             )
         }.getOrNull()
     }
+
+    /** v1.0.16 (이슈 #5): 사용자가 붙인 사진을 둘 폴더(`filesDir/logs/attachments`). */
+    fun attachmentsDir(context: Context): File = File(logDir(context), CrashLogStore.ATTACHMENTS_DIR)
 
     /** 치명적 오류를 남깁니다(핸들러가 부릅니다). */
     internal fun recordFatal(module: String, throwable: Throwable): File? {

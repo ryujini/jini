@@ -166,7 +166,9 @@ fun NotesScreen(
             ) {
             LiquidGlassSurface(
                 shape = RoundedCornerShape(28.dp),
-                elevation = 16.dp
+                elevation = 16.dp,
+                // 2026-12-06 (이슈 #4): 툴바도 떠 있는 판이라 뒤 바탕이 비치지 않게 합니다.
+                readability = true
             ) {
             TopAppBar(
                 windowInsets = WindowInsets(0, 0, 0, 0),
@@ -761,7 +763,10 @@ private fun NoteListPanel(
                 .widthIn(max = 340.dp)
                 .fillMaxWidth(0.9f),
             shape = RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp, topStart = 10.dp, bottomStart = 10.dp),
-            elevation = 20.dp
+            elevation = 20.dp,
+            // 2026-12-06 (이슈 #4): 목록 판이 반투명 유리라 뒤에 있는 본문 글자가 비쳐
+            // 목록 글자와 겹쳐 보였습니다. 판 뒤에 불투명에 가까운 바탕을 깔아 또렷하게 합니다.
+            readability = true
         ) {
             Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                 Row(

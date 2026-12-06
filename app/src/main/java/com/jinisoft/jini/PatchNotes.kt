@@ -10,6 +10,7 @@ import com.jinisoft.jini.core.crashlog.CrashLogStore
 import com.jinisoft.jini.core.crashlog.JiniCrashLogging
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -212,11 +213,17 @@ class PatchTestStore(context: Context) {
 
     /**
      * 개선사항을 저장합니다. 기기(SharedPreferences) + 오류 기록 저장소 + `Download/Jini` 사본.
+     *
+     * v1.0.16 (이슈 #5): [photos] 로 사진을 함께 남길 수 있습니다(최대 [PatchPhotos.MAX_COUNT]장).
+     * 사진 파일은 이미 `filesDir/logs/attachments/` 에 있으므로, 오류 기록에 파일 이름만 적어 두고
+     * 기록이 GitHub Issue 로 올라갈 때 함께 실립니다.
+     *
      * @return 오류 기록에 남긴 파일 이름(못 남기면 null). 저장 자체가 실패하면 null 대신 빈 문자열.
      */
-    fun addImprovement(text: String): String? {
+    fun addImprovement(text: String, photos: List<File> = emptyList()): String? {
         val clean = text.replace(Regex("[\\r\\n\\t]+"), " ").replace(Regex(" {2,}"), " ").trim()
         if (clean.isBlank()) return null
+        val photoNames = photos.filter { it.isFile }.take(PatchPhotos.MAX_COUNT).map { it.name }
         val now = System.currentTimeMillis()
         val list = ArrayList(improvements())
         list.add(0, ImprovementNote(clean, now))
@@ -234,6 +241,10 @@ class PatchTestStore(context: Context) {
             appendLine("앱 버전: " + BuildConfig.VERSION_NAME)
             appendLine("시각: " + ImprovementNote(clean, now).timeLabel)
             appendLine("기기: " + JiniCrashLogging.deviceLabel())
+            if (photoNames.isNotEmpty()) {
+                appendLine("첨부 사진: " + photoNames.size + "장")
+                photoNames.forEach { appendLine("- " + it) }
+            }
             appendLine()
             appendLine(clean)
         }
@@ -242,18 +253,24 @@ class PatchTestStore(context: Context) {
             summary = "개선사항 · " + clean.take(60),
             body = body,
             note = "홈 › 패치 정보의 개선사항 입력에서 저장했습니다",
-            prefix = CrashLogStore.IMPROVEMENT_PREFIX
+            prefix = CrashLogStore.IMPROVEMENT_PREFIX,
+            attachments = photoNames
         )?.name
+        PatchPhotos.prune(app)
         // 안드로이드 10(API 29)부터 공개 Downloads 에 바로 쓸 수 있습니다(그 아래는 건너뜀).
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            exportImprovementToDownloads(clean, now)
+            exportImprovementToDownloads(clean, now, photoNames.size)
         }
         return name
     }
 
     /** 사용자가 찾기 쉽게 `Download/Jini/지니개선사항_날짜.txt` 사본을 남깁니다(API 29+). */
     @RequiresApi(Build.VERSION_CODES.Q)
-    fun exportImprovementToDownloads(text: String, now: Long = System.currentTimeMillis()): String? {
+    fun exportImprovementToDownloads(
+        text: String,
+        now: Long = System.currentTimeMillis(),
+        photoCount: Int = 0
+    ): String? {
         return try {
             val stamp = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date(now))
             val name = "지니개선사항_$stamp.txt"
@@ -262,6 +279,9 @@ class PatchTestStore(context: Context) {
                 appendLine("앱 버전: " + BuildConfig.VERSION_NAME)
                 appendLine("시각: " + ImprovementNote(text, now).timeLabel)
                 appendLine("기기: " + JiniCrashLogging.deviceLabel())
+                if (photoCount > 0) {
+                    appendLine("첨부 사진: " + photoCount + "장 (오류 로그 폴더 attachments/)")
+                }
                 appendLine()
                 appendLine(text)
             }
