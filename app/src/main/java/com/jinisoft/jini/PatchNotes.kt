@@ -52,6 +52,27 @@ object PatchNotes {
     /** 버전별 패치 항목. 새 버전을 낼 때 여기에 그 버전 항목을 더합니다. */
     val all: List<PatchNote> = listOf(
         PatchNote(
+            version = "1.0.16",
+            title = "지니 에이전트 신규 · 지니졸라맨 2D 전면 개편 · 글씨 겹침 수정",
+            items = listOf(
+                PatchItem("agent-new", "홈에 아홉 번째 '지니 에이전트' 카드가 생겼습니다 — 가운데 큰 스위치로 켜고 끕니다"),
+                PatchItem("agent-analyze", "지니 에이전트가 기기 안에서만 앱 사용 시간·알림 빈도·시간대·요일 습관을 분석해 보여 줍니다"),
+                PatchItem("agent-brief", "아침 7시 30분에 날씨·미세먼지·뉴스 5개와 제안을 브리핑하고, 저녁 9시에 하루 보고서를 알림으로 알려 줍니다"),
+                PatchItem("agent-privacy", "알림 내용과 연락처 이름은 설정에서 허용한 경우에만 읽고, 정한 앱은 처음부터 제외합니다"),
+                PatchItem("jolraman-2d", "지니졸라맨이 실제 2D 그림으로 바뀌었습니다 — 마을·필드·던전 지도, 직업별 캐릭터, 몬스터 8종, 강화 날개"),
+                PatchItem("jolraman-quest", "지니졸라맨에 메인 퀘스트 4단계·스킬 3종(파워 슬래시·아이스 스피어·힐링)·구역 이동이 붙었습니다"),
+                PatchItem("jolraman-bgm", "지니졸라맨에 구역마다 다른 오케스트라 배경음이 흐르고, 폰이 무음이면 켜지지 않습니다"),
+                PatchItem("jolraman-equip", "지니졸라맨 장비가 11부위(반지 2칸 포함 13칸)로 늘고, 가방·장비창에서 부위별로 입고 벗을 수 있습니다"),
+                PatchItem("jolraman-weight", "무게와 포만감이 생겼습니다 — 너무 무거우면 공격과 회복이 막히고, 배고프면 자연 회복이 멈춥니다"),
+                PatchItem("jolraman-buff", "초록·용기의 물약, 변신 주문서(데스나이트·오크전사·스켈레톤), 따라다니는 마법인형이 붙었습니다"),
+                PatchItem("jolraman-stats", "축복받은·저주 주문서 강화와 스탯 6종 직접 분배, 요정 화살과 마법서를 갖췄습니다"),
+                PatchItem("jolraman-hunting", "용의 계곡·오만의 탑 새 사냥터와 드레이크·와이번·오만의 기사가 추가되고, 예전 세이브도 그대로 이어집니다"),
+                PatchItem("card-overlap", "홈 프로그램 카드에서 제목과 설명 글씨가 겹쳐 보이던 문제를 고쳤습니다 (이슈 #4)"),
+                PatchItem("memo-see-through", "지니메모 목록·툴바 뒤로 본문 글씨가 비쳐 겹쳐 보이던 문제를 고쳤습니다 (이슈 #4)"),
+                PatchItem("improve-photo", "패치 정보의 개선사항에 사진을 최대 3장까지 첨부할 수 있습니다 (이슈 #5)")
+            )
+        ),
+        PatchNote(
             version = "1.0.15",
             title = "리퀴드 글래스 UI 개편 (게임 제외)",
             items = listOf(
