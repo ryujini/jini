@@ -269,6 +269,8 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
             EffectKind.SHIELD -> drawHexShield(x, y, tile * 0.72f, Floating.alpha(effect), state.elapsedMs)
             EffectKind.AOE -> drawGroundAoe(x, y, tile * 1.35f, effect.ageMs.toFloat() / effect.lifeMs, state.elapsedMs)
             EffectKind.HEAL_CIRCLE -> drawHealCircle(x, y, tile * 1.1f, effect.ageMs.toFloat() / effect.lifeMs, state.elapsedMs)
+            EffectKind.ICE -> drawIceBurst(x, y, tile * 0.6f, effect.ageMs.toFloat() / effect.lifeMs, effect.x.toFloat())
+            EffectKind.LIGHTNING -> drawLightningBolt(x, y, tile, effect.ageMs.toFloat() / effect.lifeMs, effect.x.toFloat())
             EffectKind.SKILL -> drawCircle(
                 Color(0xFFFFB066).copy(alpha = Floating.alpha(effect) * 0.7f),
                 tile * 0.12f,
@@ -281,7 +283,7 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
     // 피해 숫자·획득 문구
     for (effect in state.effects) {
         if (effect.kind == EffectKind.SPARK || effect.kind == EffectKind.SHIELD || effect.kind == EffectKind.AOE ||
-            effect.kind == EffectKind.HEAL_CIRCLE
+            effect.kind == EffectKind.HEAL_CIRCLE || effect.kind == EffectKind.ICE || effect.kind == EffectKind.LIGHTNING
         ) continue
         val x = sx(effect.x)
         val y = sy(effect.y) - tile * 0.2f
@@ -296,7 +298,8 @@ private fun DrawScope.drawWorld(state: GameState, revision: Int, textMeasurer: T
             EffectKind.LOOT -> Color(0xFFFFE9A8) to 0.13f
             EffectKind.LEVEL -> Color(0xFFFFD75E) to 0.24f
             EffectKind.SKILL -> Color(0xFFFFB066) to 0.20f
-            EffectKind.SPARK, EffectKind.SHIELD, EffectKind.AOE, EffectKind.HEAL_CIRCLE -> Color.Transparent to 0.1f
+            EffectKind.SPARK, EffectKind.SHIELD, EffectKind.AOE, EffectKind.HEAL_CIRCLE,
+            EffectKind.ICE, EffectKind.LIGHTNING -> Color.Transparent to 0.1f
         }
         val text = effect.text
         if (text.isNotEmpty()) {
@@ -974,6 +977,62 @@ private fun DrawScope.drawLevelUpPillar(px: Float, py: Float, tile: Float, ratio
                 px + cos(angle).toFloat() * tile * (0.25f + t * 0.45f),
                 py - tile * (0.2f + t * 4.0f)
             )
+        )
+    }
+}
+
+/** 푸른 얼음 창/검기(요정 원거리 공격). */
+private fun DrawScope.drawIceBurst(x: Float, y: Float, radius: Float, progress: Float, seed: Float) {
+    val fade = (1f - progress).coerceIn(0f, 1f)
+    if (fade <= 0f) return
+    val spread = radius * (0.4f + progress * 1.1f)
+    // 퍼지는 냉기 고리
+    drawCircle(Color(0x668FE8FF).copy(alpha = fade * 0.6f), spread, Offset(x, y), style = Stroke(radius * 0.06f))
+    // 얼음 조각(방사형 쐐기)
+    for (i in 0 until 7) {
+        val angle = i * (2 * Math.PI / 7) + seed * 0.7
+        val len = spread * (0.55f + 0.45f * ((i * 29) % 10) / 10f)
+        val tip = Offset(x + cos(angle).toFloat() * len, y + sin(angle).toFloat() * len * 0.8f)
+        val baseA = Offset(x + cos(angle + 0.18).toFloat() * spread * 0.18f, y + sin(angle + 0.18).toFloat() * spread * 0.14f)
+        val baseB = Offset(x + cos(angle - 0.18).toFloat() * spread * 0.18f, y + sin(angle - 0.18).toFloat() * spread * 0.14f)
+        val shard = Path().apply {
+            moveTo(tip.x, tip.y)
+            lineTo(baseA.x, baseA.y)
+            lineTo(baseB.x, baseB.y)
+            close()
+        }
+        drawPath(shard, Color(0xCCBFF6FF).copy(alpha = fade * 0.9f))
+        drawPath(shard, Color(0x88FFFFFF).copy(alpha = fade), style = Stroke(radius * 0.02f))
+    }
+    // 가운데 얼음 결정
+    drawCircle(Color(0xFFE8FBFF).copy(alpha = fade), radius * 0.22f, Offset(x, y))
+    drawCircle(Color(0xFF6FC8FF).copy(alpha = fade * 0.5f), radius * 0.42f, Offset(x, y))
+}
+
+/** 보랏빛 번개(마법사 원거리 공격): 위에서 내리꽂히는 지그재그 번개. */
+private fun DrawScope.drawLightningBolt(x: Float, y: Float, tile: Float, progress: Float, seed: Float) {
+    val fade = (1f - progress).coerceIn(0f, 1f)
+    if (fade <= 0f) return
+    val top = y - tile * 1.9f
+    val steps = 5
+    val path = Path()
+    path.moveTo(x + sin(seed) * tile * 0.1f, top)
+    for (i in 1..steps) {
+        val t = i / steps.toFloat()
+        val px = x + sin(seed + i * 2.3f).toFloat() * tile * 0.18f * (1f - t)
+        path.lineTo(px, top + (y - top) * t)
+    }
+    // 굵은 보랏빛 광채 → 밝은 심
+    drawPath(path, Color(0x88B48CFF).copy(alpha = fade * 0.8f), style = Stroke(tile * 0.12f, cap = StrokeCap.Round))
+    drawPath(path, Color(0xFFE8DCFF).copy(alpha = fade), style = Stroke(tile * 0.04f, cap = StrokeCap.Round))
+    // 내려온 자리의 불꽃
+    drawCircle(Color(0x99B48CFF).copy(alpha = fade * 0.6f), tile * 0.35f, Offset(x, y), style = Stroke(tile * 0.05f))
+    for (i in 0 until 6) {
+        val a = i * 1.05f + seed
+        drawCircle(
+            Color(0xFFD9C8FF).copy(alpha = fade),
+            tile * 0.025f,
+            Offset(x + cos(a).toFloat() * tile * 0.4f * (0.5f + progress), y + sin(a).toFloat() * tile * 0.3f)
         )
     }
 }

@@ -7,7 +7,7 @@ enum class LogTone { NORMAL, GOOD, BAD, LOOT, LEVEL }
 
 class LogEntry(val text: String, val tone: LogTone, val atMs: Long)
 
-enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL, SPARK, SHIELD, AOE, HEAL_CIRCLE }
+enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL, SPARK, SHIELD, AOE, HEAL_CIRCLE, ICE, LIGHTNING }
 
 class Effect(
     val kind: EffectKind,
@@ -493,7 +493,12 @@ class OfflineWorldEngine(
         state.cue(hitCue)
         state.shake(hitCue.shakeMs, hitCue.shakePower)
         if (state.player.job.ranged) {
-            state.effect(EffectKind.SKILL, (state.px + target.x) / 2, (state.py + target.y) / 2, "▶", 260)
+            // 요정은 얼음 화살, 마법사는 번개가 날아갑니다.
+            when (state.player.job) {
+                Job.ELF -> state.effect(EffectKind.ICE, target.x, target.y - 0.35, "", 320)
+                Job.WIZARD -> state.effect(EffectKind.LIGHTNING, target.x, target.y - 0.35, "", 280)
+                else -> state.effect(EffectKind.SKILL, (state.px + target.x) / 2, (state.py + target.y) / 2, "▶", 260)
+            }
         }
         if (target.hp <= 0) killMonster(target)
     }
