@@ -6,10 +6,12 @@ data class AgentPermissions(
     val notificationAccess: Boolean = false,
     val postNotifications: Boolean = true,
     val contacts: Boolean = false,
-    val location: Boolean = false
+    val location: Boolean = false,
+    /** '다른 앱 위에 표시'(SYSTEM_ALERT_WINDOW) — 상단 알약을 띄우는 데만 씁니다. 없어도 에이전트는 돕니다. */
+    val overlay: Boolean = false
 ) {
-    /** 켜는 데 꼭 필요한 권한이 모두 있는가. */
-    val canStart: Boolean get() = usageAccess && postNotifications
+    /** 켜는 데 꼭 필요한 권한이 모두 있는가(앱 사용 기록 하나). */
+    val canStart: Boolean get() = usageAccess
 
     /** 켜면 알림 기록까지 모을 수 있는가. */
     val canCollectNotifications: Boolean get() = notificationAccess
@@ -51,8 +53,11 @@ object AgentController {
         if (!consentAgreed) return StartOutcome.NeedsConsent
 
         val missing = ArrayList<String>()
+        // Issue #8 (2026-12-06 "지니에이전트 시작이 안돼") 수정:
+        // 예전에는 알림 표시 권한이 없으면 시작 자체를 막았습니다. 하지만 안드로이드는
+        // 알림 권한이 없어도 포그라운드 서비스를 쓸 수 있고, 알림만 보이지 않을 뿐입니다.
+        // 그래서 **시작은 막지 않고** 경고로 알려 줍니다(사용자가 켜자마자 막히지 않게).
         if (!permissions.usageAccess) missing.add("사용 접근 권한(앱 사용 기록)")
-        if (!permissions.postNotifications) missing.add("알림 표시 권한(상시 알림)")
 
         if (missing.isNotEmpty()) {
             return StartOutcome.MissingPermissions(
@@ -62,11 +67,17 @@ object AgentController {
         }
 
         val warnings = ArrayList<String>()
+        if (!permissions.postNotifications) {
+            warnings.add("알림 표시 권한이 없어 상시 알림이 보이지 않습니다(에이전트는 계속 동작)")
+        }
         if (!permissions.notificationAccess) {
             warnings.add("알림 접근 권한이 없어 알림 기록은 이번에 켜지지 않습니다")
         }
         if (!permissions.location) {
             warnings.add("위치 권한이 없어 날씨는 기본 지역(서울) 기준으로 안내합니다")
+        }
+        if (!permissions.overlay) {
+            warnings.add("'다른 앱 위에 표시'를 허용하면 상단 알약에 진행 상황이 보입니다(지금은 알약 없이 동작)")
         }
         return StartOutcome.Started(warnings)
     }

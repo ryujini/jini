@@ -232,6 +232,40 @@ fun AgentConsentDialog(onAgree: () -> Unit, onDismiss: () -> Unit) {
     )
 }
 
+/**
+ * 시작을 막는 권한 안내 창(Issue #8).
+ *
+ * 예전에는 화면 아래 스낵바로만 알려 주었기에 "시작이 안 된다"고 느껴졌습니다.
+ * 지금은 빠진 권한을 크게 보여 주고 바로 설정 화면으로 보내 줍니다.
+ */
+@Composable
+fun AgentPermissionDialog(missing: List<String>, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("지니 에이전트를 켜려면") },
+        text = {
+            Column {
+                Text(
+                    "아래 권한이 있어야 켤 수 있습니다.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(8.dp))
+                missing.forEach { item ->
+                    Text("· $item", style = MaterialTheme.typography.bodyMedium)
+                }
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    "설정에서 '지니'를 골라 사용 기록 접근을 허용해 주신 뒤 다시 켜 주세요.",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        confirmButton = { TextButton(onClick = onOpenSettings) { Text("설정 열기") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("닫기") } }
+    )
+}
+
 /** 전체 초기화 확인 창. */
 @Composable
 fun AgentClearAllDialog(onConfirm: () -> Unit, onDismiss: () -> Unit) {

@@ -91,7 +91,17 @@ fun AgentApp(viewModel: AgentViewModel) {
                 0 -> DashboardTab(
                     state = state,
                     onPower = {
-                        if (state.status == AgentStatus.STOPPED) viewModel.requestStart() else viewModel.requestStop()
+                        if (state.status == AgentStatus.STOPPED) {
+                            // Issue #8: 알림 표시 권한이 없으면 이 순간 함께 물어봅니다(거부해도 시작은 됩니다).
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                !state.permissions.postNotifications
+                            ) {
+                                notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            }
+                            viewModel.requestStart()
+                        } else {
+                            viewModel.requestStop()
+                        }
                     },
                     onTogglePause = viewModel::togglePause,
                     onOpenUsageSettings = {
@@ -100,6 +110,10 @@ fun AgentApp(viewModel: AgentViewModel) {
                     onOpenNotificationSettings = {
                         runCatching { context.startActivity(AgentPermissionsGateway.notificationAccessIntent()) }
                     },
+                    onOpenOverlaySettings = {
+                        runCatching { context.startActivity(AgentPermissionsGateway.overlayAccessIntent(context)) }
+                    },
+                    onPreviewIsland = viewModel::previewIsland,
                     onRequestNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -134,6 +148,9 @@ fun AgentApp(viewModel: AgentViewModel) {
                     onOpenNotificationSettings = {
                         runCatching { context.startActivity(AgentPermissionsGateway.notificationAccessIntent()) }
                     },
+                    onOpenOverlaySettings = {
+                        runCatching { context.startActivity(AgentPermissionsGateway.overlayAccessIntent(context)) }
+                    },
                     onRequestNotificationPermission = {
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
@@ -153,6 +170,16 @@ fun AgentApp(viewModel: AgentViewModel) {
     if (state.showConsent) {
         AgentConsentDialog(onAgree = viewModel::agreeConsent, onDismiss = viewModel::dismissConsent)
     }
+    if (state.missingPermissions.isNotEmpty()) {
+        AgentPermissionDialog(
+            missing = state.missingPermissions,
+            onOpenSettings = {
+                viewModel.dismissPermissionDialog()
+                runCatching { context.startActivity(AgentPermissionsGateway.usageAccessIntent()) }
+            },
+            onDismiss = viewModel::dismissPermissionDialog
+        )
+    }
     if (state.confirmClearAll) {
         AgentClearAllDialog(onConfirm = viewModel::clearAllData, onDismiss = viewModel::cancelClearAll)
     }
@@ -161,8 +188,7 @@ fun AgentApp(viewModel: AgentViewModel) {
     }
 }
 
-/** 아래 다섯 탭. 아이콘 대신 짧은 이름과 점으로 표시합니다. */
-@Composable
+/** 아래 다섯 탭. 아이콘 대신 짧은 이름과 점으로 표시합니다. */@Composable
 private fun AgentBottomBar(selected: Int, onSelected: (Int) -> Unit) {
     val labels = listOf("대시보드", "행동 분석", "추천 내역", "하루 보고서", "설정")
     Row(
@@ -220,6 +246,8 @@ private fun DashboardTab(
     onTogglePause: () -> Unit,
     onOpenUsageSettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
+    onPreviewIsland: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestContacts: () -> Unit,
     onRequestLocation: () -> Unit,
@@ -311,6 +339,13 @@ private fun DashboardTab(
                             onOpenSettings = onRequestNotificationPermission
                         )
                         AgentPermissionRow(
+                            title = "상단 알약(선택)",
+                            description = "허용하면 상단에 진행 단계·경과 시간이 알약으로 보입니다",
+                            granted = state.permissions.overlay,
+                            required = false,
+                            onOpenSettings = onOpenOverlaySettings
+                        )
+                        AgentPermissionRow(
                             title = "연락처(선택)",
                             description = "허용하면 알림 발신자 이름을 붙여 줍니다",
                             granted = state.permissions.contacts,
@@ -325,6 +360,36 @@ private fun DashboardTab(
                             onOpenSettings = onRequestLocation
                         )
                     }
+                }
+            }
+        }
+        item {
+            JiniCard {
+                Column {
+                    Text("상단 알약 미리보기", style = MaterialTheme.typography.titleMedium)
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        if (state.permissions.overlay) {
+                            "6초 동안 실제 알약을 띄워 봅니다. 알약을 누르면 단계·경과 시간이 펼쳐지고, 오른쪽 원은 두 번째 표시입니다."
+                        } else {
+                            "'다른 앱 위에 표시'를 허용하면 상단에 알약이 뜹니다. 허용하지 않아도 에이전트는 그대로 동작합니다."
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        if (state.permissions.overlay) "알약 띄우기" else "권한 허용하기",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.primaryContainer)
+                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .let { it.then(Modifier.clickableNoRipple(
+                                if (state.permissions.overlay) onPreviewIsland else onOpenOverlaySettings
+                            )) }
+                    )
                 }
             }
         }

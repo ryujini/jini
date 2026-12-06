@@ -10,6 +10,7 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.jinisoft.jini.agent.island.IslandOverlayPermission
 import com.jinisoft.jini.agent.service.AgentPermissions
 
 /**
@@ -26,8 +27,15 @@ object AgentPermissionsGateway {
         postNotifications = canPostNotifications(context),
         contacts = granted(context, Manifest.permission.READ_CONTACTS),
         location = granted(context, Manifest.permission.ACCESS_COARSE_LOCATION) ||
-            granted(context, Manifest.permission.ACCESS_FINE_LOCATION)
+            granted(context, Manifest.permission.ACCESS_FINE_LOCATION),
+        overlay = canDrawOverlays(context)
     )
+
+    /** 상단 알약을 띄우려면 필요한 '다른 앱 위에 표시' 권한. */
+    fun canDrawOverlays(context: Context): Boolean = IslandOverlayPermission.canDraw(context)
+
+    /** '다른 앱 위에 표시' 설정 화면. */
+    fun overlayAccessIntent(context: Context): Intent = IslandOverlayPermission.settingsIntent(context)
 
     fun hasUsageAccess(context: Context): Boolean {
         val appOps = context.getSystemService(AppOpsManager::class.java) ?: return false

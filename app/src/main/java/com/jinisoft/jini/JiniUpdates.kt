@@ -85,6 +85,9 @@ object JiniUpdates {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val guard = Any()
 
+    /** 끊긴 내려받기를 이어서 다시 시도하는 횟수(처음 시도 포함). */
+    private const val MAX_ATTEMPTS = 4
+
     private val _state = MutableStateFlow<DownloadState>(DownloadState.Idle)
     val state: StateFlow<DownloadState> = _state.asStateFlow()
 
@@ -126,10 +129,17 @@ object JiniUpdates {
             JiniUpdateNotifier.notifyReady(context, release.version, file)
         }.onFailure { t ->
             _state.value = DownloadState.Failed(release.version, t.message ?: t.javaClass.simpleName)
-            JiniCrashLogging.reportNonFatal("app:update", t, "새 버전 내려받기 실패")
+            JiniCrashLogging.reportNonFatal("app:update", t, "새 버전 내려받기 실패(재시도 ${MAX_ATTEMPTS - 1}회 포함)")
         }
     }
 
+    /**
+     * APK 를 내려받습니다.
+     *
+     * v1.0.17 — Issue #2(`SocketException: Software caused connection abort`) 대응:
+     * 핸드폰 네트워크가 잠깐 끊기면 예전에는 그대로 실패로 끝났습니다. 지금은
+     * **이미 받은 부분은 두고(Range) 최대 [MAX_ATTEMPTS] 번까지 이어서 재시도**합니다.
+     */
     private fun download(context: Context, release: JiniRelease): Result<File> {
         val url = release.apkUrl
             ?: return Result.failure(IllegalStateException("이 릴리스에는 APK 가 없습니다"))
@@ -138,45 +148,82 @@ object JiniUpdates {
         val part = File(dir, "jini-${release.version}.apk.part")
         // 이미 끝까지 받아 둔 파일이 있으면 다시 받지 않습니다.
         if (target.isFile && target.length() > 0L) return Result.success(target)
-        // 예전에 끊긴 임시 파일은 지우고 처음부터 받습니다.
-        runCatching { part.delete() }
-        val result = runCatching {
-            val request = Request.Builder().url(url).header("User-Agent", "Jini-Android/1.0").build()
-            var written = 0L
-            http.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) throw IllegalStateException("HTTP ${response.code}")
-                val body = response.body ?: throw IllegalStateException("응답 본문이 없습니다")
-                val total = body.contentLength()
-                body.byteStream().use { input ->
-                    part.outputStream().use { output ->
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read = input.read(buffer)
-                            if (read <= 0) break
-                            output.write(buffer, 0, read)
-                            written += read
-                            publishProgress(release.version, written, total)
-                        }
-                        output.flush()
-                    }
-                }
-                if (written <= 0L) throw IllegalStateException("내려받은 내용이 없습니다")
-                if (total > 0L && written != total) {
-                    throw IllegalStateException("내려받기가 중간에 끊겼습니다 (${megabytes(written)} / ${megabytes(total)})")
-                }
+
+        var lastError: Throwable? = null
+        for (attempt in 1..MAX_ATTEMPTS) {
+            val result = runCatching { attemptDownload(url, part, release.version) }
+            if (result.isSuccess) {
+                val finished = runCatching { promote(part, target) }
+                finished.onFailure { runCatching { part.delete() } }
+                return finished
             }
-            if (!part.isFile || part.length() <= 0L) throw IllegalStateException("내려받은 파일이 비어 있습니다")
-            // 크기가 맞는 임시 파일만 .apk 로 이름을 바꿉니다.
-            if (!part.renameTo(target)) {
-                part.copyTo(target, overwrite = true)
-                part.delete()
+            val error = result.exceptionOrNull()
+            lastError = error
+            // 서버가 "다시 해도 소용없다"고 답한 경우(404 등)는 재시도하지 않습니다.
+            if (error is DownloadHttpException && !JiniUpdateProgress.isRetryableStatus(error.code)) break
+            // 이어 받을 수 없는 응답(416 등)이면 남은 조각을 지우고 처음부터 다시 받습니다.
+            if (error is DownloadHttpException && error.code == 416) runCatching { part.delete() }
+            if (attempt < MAX_ATTEMPTS) {
+                runCatching { Thread.sleep(JiniUpdateProgress.retryDelayMs(attempt)) }
             }
-            if (!target.isFile || target.length() <= 0L) throw IllegalStateException("내려받은 파일을 만들지 못했습니다")
-            target
         }
-        if (result.isFailure) runCatching { part.delete() }
-        return result
+        runCatching { part.delete() }
+        return Result.failure(lastError ?: IllegalStateException("내려받기에 실패했습니다"))
     }
+
+    /** 받은 파일을 확인하고 `.apk` 로 이름을 바꿉니다(중간에 끊긴 파일이 남지 않게). */
+    private fun promote(part: File, target: File): File {
+        if (!part.isFile || part.length() <= 0L) throw IllegalStateException("내려받은 파일이 비어 있습니다")
+        if (!part.renameTo(target)) {
+            part.copyTo(target, overwrite = true)
+            part.delete()
+        }
+        if (!target.isFile || target.length() <= 0L) throw IllegalStateException("내려받은 파일을 만들지 못했습니다")
+        return target
+    }
+
+    /** 한 번의 시도. 끊기면 예외를 던지고, 다음 시도가 남은 조각부터 이어 받습니다. */
+    private fun attemptDownload(url: String, part: File, version: String) {
+        val resumeFrom = if (part.isFile) part.length() else 0L
+        val builder = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Jini-Android/1.0")
+        JiniUpdateProgress.rangeHeader(resumeFrom)?.let { builder.header("Range", it) }
+
+        http.newCall(builder.build()).execute().use { response ->
+            if (!response.isSuccessful) throw DownloadHttpException(response.code)
+            val body = response.body ?: throw IllegalStateException("응답 본문이 없습니다")
+            val partial = JiniUpdateProgress.isPartialResponse(response.code, resumeFrom)
+            if (!partial) runCatching { part.delete() }
+            val startAt = if (partial) resumeFrom else 0L
+            val remaining = body.contentLength()
+            val total = if (partial && remaining > 0L) resumeFrom + remaining else remaining
+            var written = 0L
+            body.byteStream().use { input ->
+                java.io.FileOutputStream(part, partial).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read <= 0) break
+                        output.write(buffer, 0, read)
+                        written += read
+                        publishProgress(version, startAt + written, total)
+                    }
+                    output.flush()
+                }
+            }
+            if (written <= 0L && startAt == 0L) throw IllegalStateException("내려받은 내용이 없습니다")
+            if (total > 0L && startAt + written < total) {
+                throw IllegalStateException(
+                    "내려받기가 중간에 끊겼습니다 (${megabytes(startAt + written)} / ${megabytes(total)})"
+                )
+            }
+        }
+    }
+
+    /** 다시 시도해도 소용없는 HTTP 응답(404 등). */
+    private class DownloadHttpException(val code: Int) :
+        IllegalStateException("HTTP $code")
 
     /** 진행 상황을 상태로 흘려보냅니다(1% 단위로만 올려 화면 부담을 줄입니다). */
     private fun publishProgress(version: String, written: Long, total: Long) {

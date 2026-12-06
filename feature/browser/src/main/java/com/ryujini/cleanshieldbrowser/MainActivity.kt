@@ -6886,12 +6886,14 @@ class MainActivity : Activity() {
             val box = vpnServerBox ?: return
             val label = vpnServerTitle ?: return
             label.text = "서버 직접 고르기 (해외 빠른 순 5곳)"
-            VpnGate.fetch(this@MainActivity) { servers, problem ->
-                if (isFinishing || isDestroyed) return@fetch
+            // Issue #9 (2026-12-06 사용자 요청): 팝업을 열 때 **VPNGate 에서 실시간으로** 목록을 받습니다.
+            // (예전에는 7일 이내 저장본(캐시)을 그대로 써서 로그에도 CACHE 로 남았습니다.)
+            VpnGate.fetchFresh(this@MainActivity) { servers, problem ->
+                if (isFinishing || isDestroyed) return@fetchFresh
                 box.removeAllViews()
                 if (servers.isNullOrEmpty()) {
                     label.text = problem ?: "지금 쓸 수 있는 서버가 없어요"
-                    return@fetch
+                    return@fetchFresh
                 }
                 val top = VpnGate.foreignFastest(servers, 5)
                 if (top.isEmpty()) {
@@ -6899,7 +6901,7 @@ class MainActivity : Activity() {
                     label.text = "해외 서버가 없어 한국 서버만 보여 줘요"
                     if (onlyKr != null) box.addView(vpnServerRow(onlyKr, onlyKr))
                     Skin.skin(box)
-                    return@fetch
+                    return@fetchFresh
                 }
                 val best = top.first()
                 for (server in top) box.addView(vpnServerRow(server, best))
@@ -7113,8 +7115,9 @@ class MainActivity : Activity() {
             return
         }
         toast("가장 빠른 해외 서버를 찾고 있어요…")
-        VpnGate.fetch(this) { servers, problem ->
-            if (isFinishing || isDestroyed) return@fetch
+        // Issue #9: 연결도 방금 받은 실시간 목록으로 고릅니다(캐시는 실패했을 때만).
+        VpnGate.fetchFresh(this) { servers, problem ->
+            if (isFinishing || isDestroyed) return@fetchFresh
             // v2.3.3: 한국 IP 로 막힌 사이트를 우회하려는 것이므로 **해외 서버 중 가장 빠른 곳**으로
             // 잡습니다(해외가 없으면 어쩔 수 없이 전체). 방금 느려서 갈아탄 서버는 피합니다.
             // v1.0.3: 끊긴 직후의 수동 재연결이면 직전 서버도 이번 한 번은 빼고 고릅니다.
@@ -7132,7 +7135,7 @@ class MainActivity : Activity() {
             ).firstOrNull() ?: pool.firstOrNull()
             if (best == null) {
                 toast(problem ?: "지금 쓸 수 있는 서버가 없어요")
-                return@fetch
+                return@fetchFresh
             }
             askVpnPermission(best)
         }
@@ -7250,8 +7253,9 @@ class MainActivity : Activity() {
         val currentIp = VpnTunnel.serverIp(this)
         toast("더 빠른 서버를 찾고 있어요…")
         val blocked = VpnBlacklist.blocked(this) + listOfNotNull(currentIp)
-        VpnGate.fetch(this) { servers, problem ->
-            if (isFinishing || isDestroyed) return@fetch
+        // Issue #9: 사용자가 직접 '더 빠른 서버'를 누를 때도 실시간 목록으로 고릅니다.
+        VpnGate.fetchFresh(this) { servers, problem ->
+            if (isFinishing || isDestroyed) return@fetchFresh
             val pool = VpnAutoSwitch.candidates(servers.orEmpty()).filter { it.ip !in blocked }
             val best = pool.sortedWith(
                 compareByDescending<VpnGate.Server> { VpnGate.rankScore(it) }
@@ -7259,7 +7263,7 @@ class MainActivity : Activity() {
             ).firstOrNull()
             if (best == null) {
                 toast(problem ?: "지금 바꿀 만한 다른 서버가 없어요")
-                return@fetch
+                return@fetchFresh
             }
             startVpn(best)
         }
@@ -7313,7 +7317,9 @@ class MainActivity : Activity() {
 
     /** 서버 목록을 받아 [VpnAutoSwitch] 에 물어보고, 갈아탈 곳이 있으면 실제로 옮깁니다. */
     private fun decideVpnSwitch() {
-        VpnGate.fetch(this) { servers, _ ->
+        // 30초마다 도는 자동 전환 감시는 조용히 저장해 둔 목록을 재사용합니다(로그 도배 방지).
+        // 실시간 수신은 VPN 창을 열 때·연결할 때([fetchFresh]) 합니다.
+        VpnGate.fetch(this, quiet = true) { servers, _ ->
             if (isFinishing || isDestroyed) return@fetch
             val phase = VpnTunnel.phase(this)
             val current = VpnTunnel.serverIp(this)?.let { ip -> servers?.firstOrNull { it.ip == ip } }

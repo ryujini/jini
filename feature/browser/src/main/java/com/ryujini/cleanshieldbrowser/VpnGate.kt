@@ -324,8 +324,12 @@ object VpnGate {
      * 1. 저장해 둔 목록이 있고 받은 지 7일이 안 됐으면 그대로 돌려줍니다(바깥 요청 없음).
      * 2. 없거나 7일이 지났으면 새로 받아 저장합니다. 새로 받지 못하면(인터넷 문제 등)
      *    저장해 둔 목록이 있으면 그 목록으로 이어 갑니다(없으면 실패).
+     *
+     * v1.0.17 — Issue #9: VPN 창을 열 때·연결할 때는 [fetchFresh](실시간)를 쓰고,
+     * 이 함수는 30초 자동 전환 감시처럼 짧은 주기로 목록을 보는 곳에만 씁니다.
+     * 그런 곳은 [quiet] 로 로그를 남기지 않게 해, 로그 창이 캐시 안내로 도배되지 않게 합니다.
      */
-    fun fetch(context: Context, onDone: (List<Server>?, String?) -> Unit) {
+    fun fetch(context: Context, quiet: Boolean = false, onDone: (List<Server>?, String?) -> Unit) {
         if (!NetGate.allowed(context)) {
             onDone(null, NetGate.offMessage())
             return
@@ -333,10 +337,12 @@ object VpnGate {
         val cached = VpnServerCache.load(context)
         if (cached != null && !cached.expired()) {
             lastFromCache = true
-            VpnLog.add(
-                "CACHE",
-                "저장된 서버 목록 " + cached.servers.size + "곳 · " + cached.ageLabel() + " 수신 · 7일 이내라 그대로 씁니다"
-            )
+            if (!quiet) {
+                VpnLog.add(
+                    "CACHE",
+                    "저장된 목록 " + cached.servers.size + "곳 · " + cached.ageLabel() + " 받은 것을 씁니다"
+                )
+            }
             onDone(cached.servers, null)
             return
         }
@@ -344,18 +350,20 @@ object VpnGate {
         download(context) { servers, problem, raw ->
             if (servers != null) {
                 VpnServerCache.save(context, raw)
-                VpnLog.add("LIST", "VPNGate 새 목록 " + servers.size + "곳 수신 · 기기에 저장했습니다")
+                if (!quiet) VpnLog.add("LIST", "VPNGate 새 목록 " + servers.size + "곳 수신 · 기기에 저장했습니다")
                 onDone(servers, null)
             } else if (cached != null) {
                 lastFromCache = true
-                VpnLog.add(
-                    "CACHE",
-                    "새 목록을 받지 못해( " + problem + " ) 저장해 둔 " + cached.ageLabel() + " 목록 " +
-                        cached.servers.size + "곳으로 이어 갑니다"
-                )
+                if (!quiet) {
+                    VpnLog.add(
+                        "CACHE",
+                        "새 목록을 받지 못해( " + problem + " ) 저장해 둔 " + cached.ageLabel() + " 목록 " +
+                            cached.servers.size + "곳으로 이어 갑니다"
+                    )
+                }
                 onDone(cached.servers, null)
             } else {
-                VpnLog.add("LIST", "목록을 받지 못했습니다 · " + problem)
+                if (!quiet) VpnLog.add("LIST", "목록을 받지 못했습니다 · " + problem)
                 onDone(null, problem)
             }
         }
@@ -377,7 +385,7 @@ object VpnGate {
      */
     fun fetchFresh(
         context: Context,
-        logFirst: String = "최신 VPN 서버 목록을 새로 받아옵니다…",
+        logFirst: String = "VPNGate 에서 실시간으로 서버 목록을 받아옵니다…",
         onDone: (List<Server>?, String?) -> Unit
     ) {
         if (!NetGate.allowed(context)) {
@@ -389,7 +397,7 @@ object VpnGate {
         download(context) { servers, problem, raw ->
             if (servers != null && servers.isNotEmpty()) {
                 VpnServerCache.save(context, raw)
-                VpnLog.add("LIST", "VPNGate 최신 목록 " + servers.size + "곳 수신 · 기기에 저장했습니다")
+                VpnLog.add("LIST", "VPNGate 에서 실시간으로 " + servers.size + "곳 받았습니다 · 기기에 저장했습니다")
                 onDone(servers, null)
                 return@download
             }

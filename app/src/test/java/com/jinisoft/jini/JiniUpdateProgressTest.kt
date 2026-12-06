@@ -2,6 +2,7 @@ package com.jinisoft.jini
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -19,6 +20,30 @@ class JiniUpdateProgressTest {
         val file = Files.createTempFile("jini-apk", ".apk").toFile()
         if (size > 0) file.writeBytes(ByteArray(size.toInt()))
         return file
+    }
+
+    @Test
+    fun `끊긴 내려받기는 이어 받기 헤더로 재시도한다`() {
+        // Issue #2: Software caused connection abort 뒤에 남은 조각부터 이어 받습니다.
+        assertNull(JiniUpdateProgress.rangeHeader(0L))
+        assertEquals("bytes=1048576-", JiniUpdateProgress.rangeHeader(1_048_576L))
+
+        assertTrue(JiniUpdateProgress.isPartialResponse(206, 1_048_576L))
+        assertFalse(JiniUpdateProgress.isPartialResponse(200, 1_048_576L))
+        // 처음부터 받는 요청(남은 조각 없음)은 206 이어도 '이어 받기'가 아닙니다.
+        assertFalse(JiniUpdateProgress.isPartialResponse(206, 0L))
+
+        assertTrue(JiniUpdateProgress.isRetryableStatus(500))
+        assertTrue(JiniUpdateProgress.isRetryableStatus(503))
+        assertTrue(JiniUpdateProgress.isRetryableStatus(408))
+        assertTrue(JiniUpdateProgress.isRetryableStatus(429))
+        assertFalse(JiniUpdateProgress.isRetryableStatus(404))
+        assertFalse(JiniUpdateProgress.isRetryableStatus(200))
+
+        // 기다리는 시간은 시도마다 늘어나고, 무한히 늘지는 않습니다.
+        assertTrue(JiniUpdateProgress.retryDelayMs(1) > 0L)
+        assertTrue(JiniUpdateProgress.retryDelayMs(2) > JiniUpdateProgress.retryDelayMs(1))
+        assertEquals(JiniUpdateProgress.retryDelayMs(3), JiniUpdateProgress.retryDelayMs(9))
     }
 
     @Test

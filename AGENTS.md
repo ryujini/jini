@@ -111,8 +111,22 @@
 
 ## 9. 대기 중인 구현 요청 — 상단 다이내믹 아일랜드 오버레이 (지니 에이전트 연동)
 
-2026-12-06 사용자 요청으로 접수한 스펙입니다. **v1.0.16 에서는 구현하지 않았습니다** — 다음 작업자가
-이 내용 그대로 구현합니다. (지금까지의 진행 상황: 미착수 · 설계만 접수)
+2026-12-06 사용자 요청으로 접수한 스펙이며, **같은 날 `:feature:agent` 에 구현을 마쳤습니다**(커밋 참고).
+
+구현 위치: `feature/agent/src/main/java/com/jinisoft/jini/agent/island/`
+
+- `DynamicIslandState.kt` — 상태 모델·모드 enum·시간 포맷·상태 전이(`DynamicIslandReducer`, 순수 함수)
+- `DynamicIslandGeometry.kt` — 컷아웃/상태 표시줄 기준 배치 계산(순수 함수)
+- `DynamicIslandController.kt` — 시작·단계·진행률·완료·오류·정리 + 1초 티커(에이전트가 부르는 유일한 통로)
+- `DynamicIslandOverlay.kt` — `ComposeView` 를 `WindowManager` 에 붙이고 컷아웃을 다시 읽어 재배치
+- `DynamicIslandOverlayContent.kt` — 접힌/펼친 알약·Split 보조 원·spring 크기 전환(검정 캡슐)
+- `DynamicIslandService.kt` — 알약을 떠 있게 유지하는 포그라운드 서비스(`specialUse`)
+- `IslandOverlayPermission.kt` — `SYSTEM_ALERT_WINDOW` 확인·설정 화면 이동
+
+에이전트 연동: `AgentService` 의 시작(`begin`)·일시 중지·재개·종료(`stopEverything`)·수집/분석 단계에서
+컨트롤러를 호출합니다. 권한이 없으면 알약만 빠지고 에이전트는 그대로 돕니다(시작 시 경고 한 줄 안내).
+에이전트 화면(대시보드·설정)에 '상단 알약(선택)' 권한 줄과 **6초 미리보기** 버튼이 있습니다.
+상태 표시줄(시계 옆) 아이콘은 상시 알림의 `R.drawable.ic_agent_status`(알약+렌즈 모양)입니다.
 
 ### 9-1. 핵심 시각 및 동작 요구사항
 
@@ -158,16 +172,17 @@
 
 ### 9-4. 구현 및 검증 체크리스트
 
-- [ ] 매니페스트: `SYSTEM_ALERT_WINDOW`·`FOREGROUND_SERVICE`(필요 시 `..._SPECIAL_USE`) 권한, 서비스 선언
-- [ ] 파일 구조: `DynamicIslandState`(상태 모델·모드 enum) / `DynamicIslandController`(표시·갱신·종료) /
+- [x] 매니페스트: `SYSTEM_ALERT_WINDOW`·`FOREGROUND_SERVICE`(`FOREGROUND_SERVICE_SPECIAL_USE`) 권한, 서비스 선언
+- [x] 파일 구조: `DynamicIslandState`(상태 모델·모드 enum) / `DynamicIslandController`(표시·갱신·종료) /
       타이머 티커(`MM:SS` 계산은 순수 함수로 분리) / `DynamicIslandService`(ForegroundService) /
       `DynamicIslandOverlay`(ComposeView·WindowManager 부착·컷아웃 배치·compact/expanded 전환)
-- [ ] 지니 에이전트 호출 예시: 시작/단계 변경/완료/오류 4지점에서 컨트롤러 호출 코드
-- [ ] 권한 거부·회전·다크 모드·컷아웃 없는 기기·알약 2개(Split) 실기 테스트
+- [x] 지니 에이전트 호출: `AgentService` 시작/단계 변경/완료/오류 지점에서 컨트롤러 호출
+- [ ] 권한 거부·회전·다크 모드·컷아웃 없는 기기·알약 2개(Split) **실기 테스트** — 미리보기 버튼으로 확인 필요
 - [ ] 실기 체크포인트: 알약이 컷아웃과 어긋나지 않는지, 탭 확장/재탭 축소가 spring 으로 자연스러운지,
       경과 시간이 1초 단위로 맞는지, 완료 후 자동 정리되는지, 다른 앱 터치를 막지 않는지,
       배터리 소모(티커 주기)가 과하지 않은지
-- [ ] 단위 테스트: 시간 포맷(`MM:SS`), 모드 전환, 완료 후 자동 축소 타이머, Split 상태 매핑
+- [x] 단위 테스트: 시간 포맷(`MM:SS`), 모드 전환, 완료 후 자동 축소 타이머, Split 상태 매핑
+      (`DynamicIslandLogicTest` — 배치 계산까지 포함)
 
 ---
 

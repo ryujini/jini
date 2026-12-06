@@ -16,6 +16,8 @@ import com.jinisoft.jini.agent.data.BehaviorPattern
 import com.jinisoft.jini.agent.data.DailyReport
 import com.jinisoft.jini.agent.data.NotificationLog
 import com.jinisoft.jini.agent.data.Recommendation
+import com.jinisoft.jini.agent.island.DynamicIslandController
+import com.jinisoft.jini.agent.island.IslandMode
 import com.jinisoft.jini.agent.permissions.AgentPermissionsGateway
 import com.jinisoft.jini.agent.recommend.RecommendationEngine
 import com.jinisoft.jini.agent.service.AgentController
@@ -51,6 +53,8 @@ data class AgentUiState(
     val showConsent: Boolean = false,
     val showPrivacy: Boolean = false,
     val confirmClearAll: Boolean = false,
+    /** 시작을 막는 권한 목록(비어 있지 않으면 화면에 안내 창을 띄웁니다). Issue #8. */
+    val missingPermissions: List<String> = emptyList(),
     val message: String? = null
 )
 
@@ -87,9 +91,14 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
 
             val detection = PatternDetector.detect(weekUsage, weekNotifications, now, 7)
 
+            // Issue #8: 서비스를 시작하지 못했으면 그 사실을 보여 주고 저장된 오류는 지웁니다.
+            val startError = store.startError
+            if (startError != null) store.startError = null
+
             _state.value = AgentUiState(
                 loading = false,
-                status = AgentController.resumeAction(store.running, store.paused),
+                status = if (startError != null) AgentStatus.STOPPED
+                else AgentController.resumeAction(store.running, store.paused),
                 settings = settings,
                 consentAgreed = store.consentAgreedAt > 0 || settings.consentAgreedAt != null,
                 permissions = permissions,
@@ -118,7 +127,8 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
                 showConsent = _state.value.showConsent,
                 showPrivacy = _state.value.showPrivacy,
                 confirmClearAll = _state.value.confirmClearAll,
-                message = _state.value.message
+                missingPermissions = _state.value.missingPermissions,
+                message = startError ?: _state.value.message
             )
         }
     }
@@ -134,7 +144,9 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
             is StartOutcome.MissingPermissions -> {
                 _state.value = _state.value.copy(
                     message = outcome.message,
-                    permissions = permissions
+                    permissions = permissions,
+                    // 안내 창으로 빠진 권한을 보여 주고 바로 설정으로 갈 수 있게 합니다.
+                    missingPermissions = outcome.missing
                 )
             }
 
@@ -168,6 +180,11 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissConsent() {
         _state.value = _state.value.copy(showConsent = false)
+    }
+
+    /** 시작을 막는 권한 안내 창을 닫습니다. */
+    fun dismissPermissionDialog() {
+        _state.value = _state.value.copy(missingPermissions = emptyList())
     }
 
     fun requestStop() {
@@ -254,6 +271,46 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(showPrivacy = show)
     }
 
+    // ── 상단 알약(다이내믹 아일랜드) ───────────────────────
+
+    /**
+     * 상단 알약을 6초 동안 띄워 보여 줍니다(사용자가 모양·확장을 직접 확인).
+     *
+     * 두 개를 함께 띄워 **메인 알약 + 오른쪽 보조 원** 모양도 확인할 수 있게 합니다.
+     */
+    fun previewIsland() {
+        val app = getApplication<Application>()
+        if (!AgentPermissionsGateway.canDrawOverlays(app)) {
+            _state.value = _state.value.copy(
+                message = "상단 알약을 보려면 '다른 앱 위에 표시'를 허용해 주세요"
+            )
+            return
+        }
+        val shown = DynamicIslandController.start(
+            context = app,
+            id = DynamicIslandController.PREVIEW,
+            title = "지니 에이전트",
+            stage = "미리보기",
+            detail = "앱을 눌리면 펼쳐집니다 · 알약을 눌러 보세요",
+            mode = IslandMode.LIVE_ACTIVITY,
+            actionLabel = "에이전트 열기"
+        )
+        DynamicIslandController.start(
+            context = app,
+            id = PREVIEW_SECOND,
+            title = "보조 표시",
+            stage = "두 개는 나란히",
+            detail = "오른쪽 원을 누르면 이 아이템이 펼쳐집니다",
+            mode = IslandMode.TIMER
+        )
+        DynamicIslandController.completeLater(DynamicIslandController.PREVIEW, 6_000L, "미리보기 끝")
+        DynamicIslandController.completeLater(PREVIEW_SECOND, 6_000L, "끝")
+        _state.value = _state.value.copy(
+            message = if (shown) "상단에 알약을 띄웠습니다. 알약을 눌러 펼쳐 보세요"
+            else "상단 알약을 띄우지 못했습니다. '다른 앱 위에 표시'를 확인해 주세요"
+        )
+    }
+
     fun clearMessage() {
         _state.value = _state.value.copy(message = null)
     }
@@ -295,5 +352,10 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
             )
             refresh()
         }
+    }
+
+    private companion object {
+        /** 미리보기의 두 번째 아이템(오른쪽 보조 원) id. */
+        const val PREVIEW_SECOND = "preview_second"
     }
 }

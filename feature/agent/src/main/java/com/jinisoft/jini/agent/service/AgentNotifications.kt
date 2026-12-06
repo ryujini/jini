@@ -25,6 +25,12 @@ object AgentNotifications {
     const val ID_STATUS = 4701
     const val ID_BRIEFING = 4702
 
+    /** 상단 알약을 떠 있게 유지하는 서비스 알림(중요도 MIN — 알림 창에서만 보입니다). */
+    const val ID_ISLAND = 4703
+
+    /** 같은 앱의 에이전트 알림을 한 묶음으로 보여 주기 위한 그룹 키. */
+    const val GROUP_AGENT = "jini_agent"
+
     fun ensureChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = context.getSystemService(NotificationManager::class.java) ?: return
@@ -77,7 +83,8 @@ object AgentNotifications {
         )
 
         return NotificationCompat.Builder(context, CHANNEL_STATUS)
-            .setSmallIcon(R.drawable.ic_agent_notification)
+            // 시계 옆 상태 표시줄에 보이는 전용 아이콘(알약 + 렌즈 모양).
+            .setSmallIcon(R.drawable.ic_agent_status)
             .setContentTitle("Genie Agent")
             .setContentText(
                 if (paused) "개인 행동 분석 일시 중지됨" else "개인 행동 분석 서비스 작동 중"
@@ -85,6 +92,10 @@ object AgentNotifications {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
+            // 포그라운드 서비스 알림은 기본적으로 10초 뒤에야 보입니다.
+            // 바로 표시해야 시작하자마자 상태 표시줄 아이콘이 뜨고, 그동안 불필요한 안내 알림도 뜨지 않습니다.
+            .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
+            .setGroup(GROUP_AGENT)
             .setContentIntent(open)
             .addAction(0, "지니 에이전트 열기", open)
             .addAction(0, if (paused) "다시 시작" else "일시 중지", pause)
@@ -102,11 +113,12 @@ object AgentNotifications {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_BRIEFING)
-            .setSmallIcon(R.drawable.ic_agent_notification)
+            .setSmallIcon(R.drawable.ic_agent_status)
             .setContentTitle(title)
             .setContentText(body.lineSequence().firstOrNull { it.isNotBlank() } ?: body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))
             .setAutoCancel(true)
+            .setGroup(GROUP_AGENT)
             .setContentIntent(open)
             .build()
         post(context, id, notification)

@@ -172,8 +172,27 @@ class CrashLogStore(
 
     private fun byName(): Array<File>? = dir.listFiles { f -> f.isFile && isLogFile(f.name) }
 
-    /** 최근 기록부터. */
-    fun files(): List<File> = (byName() ?: emptyArray()).sortedByDescending { it.name }
+    /**
+     * 최근 기록부터(최신순).
+     *
+     * v1.0.17 — Issue #7("오류로그 목록이 최신순이 아니다") 수정:
+     * 예전에는 파일 **이름**만 내림차순으로 정렬해서 `jini-error-…`, `지니오류기록_VPN_…`,
+     * `지니오류기록_패치테스트_…` 처럼 앞머리가 다른 기록끼리 서로 섞여 시간 순서가 깨졌습니다.
+     * 지금은 이름 안의 `yyyyMMdd-HHmmss` 를 읽어 **실제 시각**으로 정렬합니다
+     * (이름에 시각이 없으면 파일 수정 시각).
+     */
+    fun files(): List<File> = (byName() ?: emptyArray())
+        .sortedWith(compareByDescending<File> { stampOf(it) }.thenByDescending { it.name })
+
+    /** 파일 이름 안의 시각(`yyyyMMdd-HHmmss`). 없으면 파일 수정 시각. */
+    private fun stampOf(file: File): Long {
+        val text = STAMP_IN_NAME.find(file.name)?.value ?: return file.lastModified()
+        return runCatching {
+            SimpleDateFormat(STAMP_PATTERN, Locale.US)
+                .apply { timeZone = this@CrashLogStore.timeZone }
+                .parse(text)?.time
+        }.getOrNull() ?: file.lastModified()
+    }
 
     fun list(limit: Int = maxFiles): List<CrashLogEntry> = files().take(limit).mapNotNull { parse(it) }
 
@@ -268,6 +287,10 @@ class CrashLogStore(
 
         const val HEADER = "# 지니 오류 기록 v1"
         const val STACK_MARK = "--- stacktrace ---"
+
+        /** 파일 이름에 박히는 시각 조각(`yyyyMMdd-HHmmss`). 목록 정렬에 씁니다. */
+        private const val STAMP_PATTERN = "yyyyMMdd-HHmmss"
+        private val STAMP_IN_NAME = Regex("\\d{8}-\\d{6}")
         private val KNOWN_KEYS = setOf(
             "time", "epochMs", "module", "fatal", "thread", "app", "device", "summary", "note",
             "attachments"

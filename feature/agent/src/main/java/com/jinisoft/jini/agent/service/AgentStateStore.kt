@@ -41,6 +41,16 @@ class AgentStateStore(context: Context) {
         get() = prefs.getLong(KEY_LAST_REC_NOTIFY, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_REC_NOTIFY, value).apply()
 
+    /**
+     * 서비스를 시작하지 못한 이유(있으면 화면에서 보여 주고 바로 지웁니다).
+     *
+     * Issue #8 대응: 백그라운드 시작 제한·포그라운드 서비스 예외로 서비스가 바로 꺼지면,
+     * 예전에는 화면이 `running=true` 만 보고 "켜진 것처럼" 보였습니다. 이제 실패 사실을 남깁니다.
+     */
+    var startError: String?
+        get() = prefs.getString(KEY_START_ERROR, null)
+        set(value) = prefs.edit().putString(KEY_START_ERROR, value).apply()
+
     /** 켜져 있고 멈춰 있지 않을 때만 실제 수집을 합니다. */
     val collecting: Boolean get() = running && !paused
 
@@ -57,5 +67,6 @@ class AgentStateStore(context: Context) {
         const val KEY_LAST_COLLECT = "last_collect_at"
         const val KEY_LAST_ANALYZE = "last_analyze_at"
         const val KEY_LAST_REC_NOTIFY = "last_recommendation_notify_at"
+        const val KEY_START_ERROR = "start_error"
     }
 }

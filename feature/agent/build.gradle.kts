@@ -58,9 +58,16 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.foundation:foundation")
+    implementation("androidx.compose.animation:animation")
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-core")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+
+    // 상단 알약(오버레이)의 ComposeView 가 Activity 없이 돌도록 생명주기 소유자를 직접 붙입니다.
+    // (ViewTreeLifecycleOwner · ViewTreeSavedStateRegistryOwner · ViewTreeViewModelStoreOwner)
+    implementation("androidx.lifecycle:lifecycle-runtime:2.8.2")
+    implementation("androidx.lifecycle:lifecycle-viewmodel:2.8.2")
+    implementation("androidx.savedstate:savedstate:1.2.1")
 
     // 날씨·뉴스 조회(무료 공개 API)
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

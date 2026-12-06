@@ -12,7 +12,8 @@ class AgentControllerTest {
         notificationAccess = true,
         postNotifications = true,
         contacts = true,
-        location = true
+        location = true,
+        overlay = true
     )
 
     @Test
@@ -33,12 +34,15 @@ class AgentControllerTest {
     }
 
     @Test
-    fun `알림 표시 권한이 없으면 켜지 않는다(상시 알림이 필요하다)`() {
+    fun `알림 표시 권한이 없어도 켜고 알림만 빠진다고 알려 준다`() {
+        // Issue #8: 예전에는 이 권한이 없으면 시작 자체를 막아 "시작이 안 되는" 것처럼 보였습니다.
         val outcome = AgentController.start(
             consentAgreed = true,
             permissions = allGranted.copy(postNotifications = false)
         )
-        assertTrue(outcome is StartOutcome.MissingPermissions)
+        assertTrue(outcome is StartOutcome.Started)
+        val warnings = (outcome as StartOutcome.Started).warnings
+        assertTrue(warnings.any { it.contains("알림") })
     }
 
     @Test
@@ -57,6 +61,17 @@ class AgentControllerTest {
         val outcome = AgentController.start(consentAgreed = true, permissions = allGranted)
         assertTrue(outcome is StartOutcome.Started)
         assertTrue((outcome as StartOutcome.Started).warnings.isEmpty())
+    }
+
+    @Test
+    fun `상단 알약 권한이 없어도 시작하고 알약만 빼고 알려 준다`() {
+        val outcome = AgentController.start(
+            consentAgreed = true,
+            permissions = allGranted.copy(overlay = false)
+        )
+        assertTrue(outcome is StartOutcome.Started)
+        val warnings = (outcome as StartOutcome.Started).warnings
+        assertTrue(warnings.any { it.contains("알약") })
     }
 
     @Test

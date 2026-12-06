@@ -18,6 +18,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- 상단 알약(다이내믹 아일랜드). 사용자가 '다른 앱 위에 표시'를 허용해야만 뜨고,
+         허용하지 않으면 에이전트는 그대로 동작하면서 알약만 나오지 않습니다(사양 §9-3). -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+
     <!-- 날씨·뉴스 조회(개인정보는 보내지 않음) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
@@ -52,6 +57,18 @@
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
+        </service>
+
+        <!-- 상단 알약(다이내믹 아일랜드)을 떠 있게 유지하는 포그라운드 서비스.
+             알약이 보이는 동안만 살아 있고, 상태가 비면 스스로 꺼집니다. -->
+        <service
+            android:name=".island.DynamicIslandService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="dynamic_island_overlay" />
         </service>
 
         <!-- 재부팅·앱 업데이트 뒤 실행 상태 복구 -->

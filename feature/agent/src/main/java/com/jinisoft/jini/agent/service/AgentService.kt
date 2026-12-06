@@ -13,7 +13,10 @@ import com.jinisoft.jini.agent.briefing.BriefingScheduler
 import com.jinisoft.jini.agent.collect.AgentTime
 import com.jinisoft.jini.agent.collect.AppUsageCollector
 import com.jinisoft.jini.agent.data.AgentStore
+import com.jinisoft.jini.agent.island.DynamicIslandController
+import com.jinisoft.jini.agent.island.IslandMode
 import com.jinisoft.jini.agent.recommend.RecommendationEngine
+import com.jinisoft.jini.core.crashlog.JiniCrashLogging
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -76,9 +79,22 @@ class AgentService : Service() {
             state.running = true
             state.startedAt = System.currentTimeMillis()
         }
+        state.startError = null
         state.paused = false
         startForegroundSafely(AgentNotifications.status(this, paused = false))
         BriefingScheduler.sync(this, runBlockingSettings())
+        // 상단 알약: 시작 시각을 그대로 기준으로 삼아 경과 시간(MM:SS)을 셉니다.
+        // '다른 앱 위에 표시' 권한이 없으면 알약 없이 조용히 지나가고, 에이전트는 그대로 돕니다.
+        DynamicIslandController.start(
+            context = this,
+            id = DynamicIslandController.AGENT,
+            title = "지니 에이전트",
+            stage = "기록 중",
+            detail = "앱 사용 기록을 모으고 있어요",
+            mode = IslandMode.LIVE_ACTIVITY,
+            actionLabel = "에이전트 열기",
+            startTimeMillis = state.startedAt
+        )
         startLoop()
     }
 
@@ -87,12 +103,14 @@ class AgentService : Service() {
         startForegroundSafely(AgentNotifications.status(this, paused = true))
         loop?.cancel()
         loop = null
+        DynamicIslandController.pause(stage = "일시 중지")
     }
 
     private fun resume() {
         state.paused = false
         startForegroundSafely(AgentNotifications.status(this, paused = false))
         startLoop()
+        DynamicIslandController.resume(stage = "기록 중", mode = IslandMode.LIVE_ACTIVITY)
     }
 
     private fun stopEverything() {
@@ -101,6 +119,8 @@ class AgentService : Service() {
         loop = null
         BriefingScheduler.cancelAll(this)
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        // 알약은 '잠시 초록 표시' 뒤 스스로 정리됩니다(사양 §9-2).
+        DynamicIslandController.complete(message = "수집을 멈췄습니다")
         stopSelf()
     }
 
@@ -109,8 +129,23 @@ class AgentService : Service() {
         loop = scope.launch {
             while (isActive) {
                 if (state.collecting) {
-                    collectOnce()
-                    analyzeOnce()
+                    runCatching {
+                        collectOnce()
+                        analyzeOnce()
+                    }.onSuccess {
+                        // 한 주기가 끝나면 알약을 기본 단계로 돌려놓습니다.
+                        DynamicIslandController.stage(
+                            stage = "기록 중",
+                            detail = "앱 사용 기록을 모으고 있어요"
+                        )
+                    }.onFailure { throwable ->
+                        // 한 번 실패해도 루프를 죽이지 않습니다(알약도 살아 있어야 다음 단계를 보여 줍니다).
+                        JiniCrashLogging.reportNonFatal("agent:service", throwable, "에이전트 수집·분석 실패")
+                        DynamicIslandController.stage(
+                            stage = "잠시 뒤 다시 시도합니다",
+                            detail = "다음 주기에 다시 모으고 분석합니다"
+                        )
+                    }
                 }
                 delay(COLLECT_INTERVAL_MS)
             }
@@ -128,6 +163,7 @@ class AgentService : Service() {
         }
         val permissions = com.jinisoft.jini.agent.permissions.AgentPermissionsGateway.snapshot(this)
         if (!permissions.usageAccess) return
+        DynamicIslandController.stage(stage = "기록 수집 중", detail = "앱 사용 기록을 정리하고 있어요")
         val collector = AppUsageCollector(this)
         val sessions = collector.collect(since, now)
         if (sessions.isEmpty()) {
@@ -147,6 +183,7 @@ class AgentService : Service() {
         val now = System.currentTimeMillis()
         if (now - state.lastAnalyzeAt < ANALYZE_INTERVAL_MS) return
 
+        DynamicIslandController.stage(stage = "패턴 분석 중", detail = "최근 7일 습관을 살펴보고 있어요")
         val settings = repository.settings()
         val from = AgentTime.startOfDaysAgo(now, WINDOW_DAYS)
         val usage = repository.usageBetween(from, now)
@@ -195,6 +232,11 @@ class AgentService : Service() {
             }
         } catch (t: Throwable) {
             // 안드로이드 12+ 백그라운드 시작 제한 등: 다음에 화면에서 다시 켤 수 있습니다.
+            // Issue #8: 실패한 사실을 남겨 화면이 "켜진 것처럼" 보이지 않게 합니다.
+            state.running = false
+            state.startError = "상시 알림 서비스를 시작하지 못했습니다(" +
+                (t.javaClass.simpleName) + "). 지니 앱을 열어 둔 상태에서 다시 켜 주세요."
+            JiniCrashLogging.reportNonFatal("agent:service", t, "에이전트 포그라운드 서비스 시작 실패")
             stopSelf()
         }
     }

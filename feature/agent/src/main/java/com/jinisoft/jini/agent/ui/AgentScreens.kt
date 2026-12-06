@@ -372,6 +372,7 @@ fun SettingsTab(
     onOpenPrivacy: () -> Unit,
     onOpenUsageSettings: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
+    onOpenOverlaySettings: () -> Unit,
     onRequestNotificationPermission: () -> Unit,
     onRequestContacts: () -> Unit,
     onRequestLocation: () -> Unit
@@ -555,6 +556,9 @@ fun SettingsTab(
                         )
                         AgentPermissionRow(
                             "알림 표시", "상시 알림·브리핑", state.permissions.postNotifications, true, onRequestNotificationPermission
+                        )
+                        AgentPermissionRow(
+                            "상단 알약", "다른 앱 위에 표시(선택)", state.permissions.overlay, false, onOpenOverlaySettings
                         )
                     }
                 }
