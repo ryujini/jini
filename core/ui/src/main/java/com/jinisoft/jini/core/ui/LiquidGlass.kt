@@ -367,9 +367,17 @@ fun LiquidGlassSurface(
         Modifier
     }
 
+    // 패널 위치는 뒤 바탕을 흐려 비출 때만 추적합니다. 목록 카드(블러 없음)까지 매 프레임
+    // 위치를 상태로 쓰면 스크롤할 때 카드가 계속 다시 그려지므로 피합니다.
+    val positionModifier = if (backdropBlur) {
+        Modifier.onGloballyPositioned { panelPosition = it.positionInRoot() }
+    } else {
+        Modifier
+    }
+
     Box(
         modifier = modifier
-            .onGloballyPositioned { panelPosition = it.positionInRoot() }
+            .then(positionModifier)
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale
