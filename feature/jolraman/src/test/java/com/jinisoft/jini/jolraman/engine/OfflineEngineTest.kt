@@ -106,14 +106,19 @@ class OfflineEngineTest {
     }
 
     @Test
-    fun `green potion raises movement speed temporarily`() {
+    fun `green potion raises movement speed for five minutes`() {
         val engine = engine()
         val state = engine.state
         state.inventory.add(Items.GREEN_POTION, 1, uid = 502)
         engine.post(GameCommand.UseQuickSlot(1))
         engine.run(100)
         assertTrue(state.hasteActive())
+        assertEquals(1, state.hasteLevel())
+        // 25초가 지나도 아직 1단 가속(리니지1 초록 물약은 5분)
         engine.run(25_000)
+        assertTrue(state.hasteActive())
+        // 5분이 지나면 풀립니다.
+        engine.run(280_000)
         assertFalse(state.hasteActive())
     }
 

@@ -2,12 +2,17 @@ package com.jinisoft.jini.jolraman.engine
 
 enum class EnhanceTarget(val korean: String) { WEAPON("무기"), ARMOR("방어구") }
 
+/** 주문서가 장비에 하는 일. */
+enum class ScrollEffect { NORMAL, BLESSED, CURSED }
+
 /**
- * 무기·방어구 강화(데이·젤).
+ * 무기·갑옷 강화(데이·젤·축복·저주).
  *
  * 리니지1 감성 그대로:
  *  - +6 까지는 안전 인챈트(실패 없음)
  *  - +7 부터는 확률. 실패하면 아이템이 증발합니다.
+ *  - 축복받은 주문서는 실패 없이 +1~+3 이 한 번에 오릅니다.
+ *  - 저주받은 주문서는 한 단계 내려가며, 증발하지 않습니다.
  */
 object Enhancement {
 
@@ -28,16 +33,38 @@ object Enhancement {
 
     fun isSafe(level: Int): Boolean = level < SAFE_LIMIT
 
-    fun canEnhance(stack: ItemStack): Boolean {
-        val def = stack.def
-        return def.equippable && stack.enhance < MAX_LEVEL &&
-                (def.category == ItemCategory.WEAPON || def.category == ItemCategory.ARMOR)
-    }
+    fun canEnhance(stack: ItemStack): Boolean =
+        stack.def.enhanceable && stack.enhance < MAX_LEVEL
 
-    /** 어떤 주문서가 이 장비에 맞는지. */
+    /** 이 장비에 기본으로 쓰는 주문서(데이·젤). */
     fun scrollFor(stack: ItemStack): String? = when (stack.def.category) {
         ItemCategory.WEAPON -> Items.DAI_SCROLL
         ItemCategory.ARMOR -> Items.ZEL_SCROLL
+        else -> null
+    }
+
+    /** 축복받은 주문서. */
+    fun blessedScrollFor(stack: ItemStack): String? = when (stack.def.category) {
+        ItemCategory.WEAPON -> Items.BLESSED_WEAPON_SCROLL
+        ItemCategory.ARMOR -> Items.BLESSED_ARMOR_SCROLL
+        else -> null
+    }
+
+    /** 이 주문서를 이 장비에 쓸 수 있는지. */
+    fun accepts(stack: ItemStack, scrollId: String): Boolean = when (scrollId) {
+        Items.DAI_SCROLL, Items.BLESSED_WEAPON_SCROLL ->
+            stack.def.category == ItemCategory.WEAPON
+        Items.ZEL_SCROLL, Items.BLESSED_ARMOR_SCROLL ->
+            stack.def.category == ItemCategory.ARMOR
+        // 저주 주문서는 무기·갑옷 어느 쪽에나 붙습니다.
+        Items.CURSED_SCROLL -> stack.def.enhanceable
+        else -> false
+    }
+
+    fun effectOf(scrollId: String): ScrollEffect? = when (scrollId) {
+        Items.DAI_SCROLL, Items.ZEL_SCROLL -> ScrollEffect.NORMAL
+        Items.BLESSED_WEAPON_SCROLL, Items.BLESSED_ARMOR_SCROLL -> ScrollEffect.BLESSED
+        Items.CURSED_SCROLL -> ScrollEffect.CURSED
         else -> null
     }
 
@@ -60,11 +87,22 @@ object Enhancement {
      * 실패해도 +6 아래에서는 아무 일도 없습니다.
      */
     fun attempt(stack: ItemStack, scrollItemId: String, rng: Rng): Result {
-        if (!canEnhance(stack)) {
-            return Result(false, false, false, stack.enhance, "이 장비는 더 강화할 수 없습니다.")
+        if (!stack.def.enhanceable) {
+            return Result(false, false, false, stack.enhance, "이 장비는 강화할 수 없습니다.")
         }
-        if (scrollFor(stack) != scrollItemId) {
+        if (!accepts(stack, scrollItemId)) {
             return Result(false, false, false, stack.enhance, "맞지 않는 주문서입니다.")
+        }
+        return when (effectOf(scrollItemId)) {
+            ScrollEffect.BLESSED -> blessedAttempt(stack, rng)
+            ScrollEffect.CURSED -> cursedAttempt(stack)
+            else -> normalAttempt(stack, rng)
+        }
+    }
+
+    private fun normalAttempt(stack: ItemStack, rng: Rng): Result {
+        if (stack.enhance >= MAX_LEVEL) {
+            return Result(false, false, false, stack.enhance, "이미 최대 강화입니다.")
         }
         val level = stack.enhance
         val chance = successChance(level)
@@ -81,10 +119,33 @@ object Enhancement {
         }
     }
 
+    /** 축복받은 주문서: 실패 없이 +1~+3. */
+    private fun blessedAttempt(stack: ItemStack, rng: Rng): Result {
+        if (stack.enhance >= MAX_LEVEL) {
+            return Result(false, false, false, stack.enhance, "이미 최대 강화입니다.")
+        }
+        val gain = rng.nextInt(1, 4).coerceAtLeast(1)
+        stack.enhance = (stack.enhance + gain).coerceAtMost(MAX_LEVEL)
+        return Result(
+            true, true, false, stack.enhance,
+            "축복의 빛! +${stack.enhance} (한 번에 +$gain)"
+        )
+    }
+
+    /** 저주받은 주문서: 한 단계 내려갑니다(증발 없음). */
+    private fun cursedAttempt(stack: ItemStack): Result {
+        if (stack.enhance <= 0) {
+            return Result(false, false, false, 0, "더 낮출 강화 수치가 없습니다.")
+        }
+        stack.enhance -= 1
+        return Result(true, false, false, stack.enhance, "저주의 힘… +${stack.enhance}")
+    }
+
     /** 화면에 보여 줄 설명. */
     fun describe(stack: ItemStack): String {
         val level = stack.enhance
         return when {
+            !stack.def.enhanceable -> "이 부위는 강화할 수 없습니다."
             level >= MAX_LEVEL -> "최대 강화입니다."
             isSafe(level) -> "+${level + 1} 안전 인챈트 (실패 없음)"
             else -> "+${level + 1} 시도 · 성공 ${(successChance(level) * 100).toInt()}% · 실패하면 증발"
@@ -92,10 +153,7 @@ object Enhancement {
     }
 
     /** 다음 한 단계가 주는 능력치(공격/방어) 1. 장비가 아니면 0. */
-    fun gainPerLevel(stack: ItemStack): Int = when (stack.def.category) {
-        ItemCategory.WEAPON, ItemCategory.ARMOR -> 1
-        else -> 0
-    }
+    fun gainPerLevel(stack: ItemStack): Int = if (stack.def.enhanceable) 1 else 0
 
     /** 다음 단계의 능력치 표시: 롱소드면 "공격 9~13". */
     fun statsText(stack: ItemStack, level: Int = stack.enhance): String = when (stack.def.category) {
@@ -104,7 +162,7 @@ object Enhancement {
             if (stack.def.magic > 0) append(" · 마법 ${stack.def.magic + level}")
         }
         ItemCategory.ARMOR -> "방어 ${stack.def.ac + level}"
-        else -> "-"
+        else -> if (stack.def.ac > 0) "방어 ${stack.def.ac}" else "-"
     }
 
     /** 강화 한 번에 드는 주문서 이름. */
@@ -143,7 +201,7 @@ object Shop {
     /** 파는 값: 기본 판매가의 35%. 강화된 장비는 강화 1당 20%를 더 쳐 줍니다. */
     fun sellPrice(stack: ItemStack): Long {
         val base = stack.def.sellPrice.toLong()
-        val bonus = if (stack.def.equippable) (base * stack.enhance * 0.2).toLong() else 0L
+        val bonus = if (stack.def.enhanceable) (base * stack.enhance * 0.2).toLong() else 0L
         return (base + bonus) * stack.count
     }
 

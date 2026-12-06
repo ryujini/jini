@@ -43,12 +43,19 @@ object Combat {
 
     fun critChance(dex: Int): Double = (0.04 + dex * 0.004).coerceAtMost(0.30)
 
-    /** 플레이어가 몬스터를 때릴 때. */
+    /**
+     * 플레이어가 몬스터를 때릴 때.
+     *
+     * @param bonusDamage 반지·블레스 웨폰·마법인형이 더해 주는 고정 피해
+     * @param powerScale   화살이 없을 때처럼 약하게 때리는 배율(1.0 이 보통)
+     */
     fun playerAttack(
         player: PlayerState,
         equipment: Equipment,
         target: MonsterDef,
-        rng: Rng
+        rng: Rng,
+        bonusDamage: Int = 0,
+        powerScale: Double = 1.0
     ): AttackOutcome {
         val hitChance = hitChance(player.dex, player.level, target.ac / 2)
         if (rng.nextDouble() > hitChance) return AttackOutcome(false, 0, false)
@@ -68,8 +75,9 @@ object Combat {
             baseMin = rawMin + player.str / 3
             baseMax = rawMax + player.str / 2
         }
-        val bonus = enhance
+        val bonus = enhance + bonusDamage
         var damage = rng.nextInt(baseMin, baseMax + 1) + bonus
+        damage = (damage * powerScale.coerceIn(0.1, 2.0)).toInt()
         val critical = rng.nextDouble() < critChance(player.dex)
         if (critical) damage *= 2
         return AttackOutcome(true, max(1, damage), critical)

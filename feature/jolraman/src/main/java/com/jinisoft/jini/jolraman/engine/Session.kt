@@ -7,7 +7,7 @@ enum class LogTone { NORMAL, GOOD, BAD, LOOT, LEVEL }
 
 class LogEntry(val text: String, val tone: LogTone, val atMs: Long)
 
-enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL, SPARK, SHIELD, AOE, HEAL_CIRCLE, ICE, LIGHTNING, CRESCENT, ICE_LANCE }
+enum class EffectKind { DAMAGE, CRIT, MISS, HEAL, MANA, LOOT, LEVEL, SKILL, SPARK, SHIELD, AOE, HEAL_CIRCLE, ICE, LIGHTNING, CRESCENT, ICE_LANCE, SUMMON }
 
 class Effect(
     val kind: EffectKind,
@@ -49,9 +49,30 @@ class GameState(
     var elapsedMs: Long = 0
     var attackCooldownMs: Long = 0
     var actionCooldownMs: Long = 0
-    var hasteUntilMs: Long = 0
     var zoneCooldownMs: Long = 0
     var regenTimerMs: Long = 0
+    /** 포만감이 1 줄 때까지 쌓이는 시간. */
+    var satietyTimerMs: Long = 0
+
+    /** 걸려 있는 버프(가속·지혜·블레스·이뮨·변신)와 남은 시간. */
+    val buffs: Buffs = Buffs()
+
+    /** 지금 변신한 몬스터 모습. 세이브에도 적힙니다. */
+    var polyKind: MonsterKind? = null
+
+    /** 따라다니는 마법인형. */
+    var doll: DollKind? = null
+    var dollX: Double = 0.0
+    var dollY: Double = 0.0
+
+    /** 마법서로 배운 스킬. */
+    val learned: MutableSet<SkillKind> = LinkedHashSet()
+
+    /** "과적"·"화살 없음" 안내가 쏟아지지 않게 하는 시각(ms). */
+    var warnAtMs: Long = 0
+
+    /** 회복이 멈췄다는 안내를 따로 세는 시각(ms). */
+    var regenWarnAtMs: Long = 0
 
     var dead: Boolean = false
     var deathTimerMs: Long = 0
@@ -168,13 +189,82 @@ class GameState(
     /** 지금 강조 표시할 이름 색(성향). */
     fun tendency(): Tendency = Tendency.of(player.tendency)
 
-    fun hasteActive(): Boolean = elapsedMs < hasteUntilMs
+    /** 가속 단계: 0 없음, 1 초록 물약, 2 용기의 물약·엘븐 와퍼. */
+    fun hasteLevel(): Int = buffs.hasteLevel(elapsedMs)
+
+    fun hasteActive(): Boolean = hasteLevel() > 0
+
+    fun buffActive(kind: BuffKind): Boolean = buffs.active(kind, elapsedMs)
+
+    fun buffRemaining(kind: BuffKind): Long = buffs.remaining(kind, elapsedMs)
+
+    /** 변신 중인지(시간이 다 되면 자동으로 풀립니다). */
+    fun polymorphed(): Boolean = polyKind != null && buffActive(BuffKind.POLYMORPH)
+
+    fun activePoly(): MonsterKind? = if (polymorphed()) polyKind else null
+
+    /** 이동 속도 배율(가속·변신). */
+    fun moveScale(): Double {
+        val haste = when (hasteLevel()) {
+            2 -> 1.5
+            1 -> 1.33
+            else -> 1.0
+        }
+        val poly = activePoly()?.let { Polymorph.moveScale(it) } ?: 1.0
+        return haste * poly
+    }
+
+    /** 공격 간격 배율(낮을수록 빠름): 2단 가속 + 변신. */
+    fun attackIntervalScale(): Double {
+        val haste = when (hasteLevel()) {
+            2 -> 1.0 / 1.5
+            1 -> 1.0 / 1.33
+            else -> 1.0
+        }
+        val poly = activePoly()?.let { Polymorph.attackIntervalScale(it) } ?: 1.0
+        return haste * poly
+    }
+
+    /** 반지·축복·인형·변신이 더해 주는 고정 공격력. */
+    fun bonusAttack(): Int {
+        var bonus = equipment.bonusAttack()
+        if (buffActive(BuffKind.BLESS_WEAPON)) bonus += Skills.BLESS_WEAPON_ATTACK
+        activePoly()?.let { bonus += Polymorph.attackBonus(it) }
+        doll?.let { bonus += it.attackBonus }
+        return bonus
+    }
+
+    /** 지혜의 물약이 올려 주는 마법 피해(SP). */
+    fun spBonus(): Int = if (buffActive(BuffKind.WISDOM)) 6 else 0
+
+    /** 최대 소지 무게와 지금 무게 비율. */
+    fun maxWeight(): Double = Carry.maxWeight(player, equipment)
+
+    fun carriedWeight(): Double = Carry.carried(inventory, equipment)
+
+    fun loadRatio(): Double = Carry.ratio(player, inventory, equipment)
+
+    fun loadLevel(): LoadLevel = Carry.level(loadRatio())
 
     /** 지금 든 무기의 강화 수치(그림이 이 값을 따라 커지고 화려해집니다). */
     fun weaponEnchantLevel(): Int = equipment.weapon?.enhance ?: 0
 
     /** 지금 걸친 갑옷의 강화 수치(방어 오라). */
     fun armorEnchantLevel(): Int = equipment.armor?.enhance ?: 0
+
+    /** 별도 안내(과적·화살 등)를 지금 보여 줄 수 있는지. 같은 안내를 3초에 한 번만 냅니다. */
+    fun warn(text: String, tone: LogTone = LogTone.BAD) {
+        if (elapsedMs < warnAtMs) return
+        warnAtMs = elapsedMs + 3_000
+        log(text, tone)
+    }
+
+    /** 회복 정지 안내(무게·포만감). 전투 안내와 따로 셉니다. */
+    fun warnRegen(text: String, tone: LogTone = LogTone.BAD) {
+        if (elapsedMs < regenWarnAtMs) return
+        regenWarnAtMs = elapsedMs + 8_000
+        log(text, tone)
+    }
 
     fun npcNear(maxDistance: Double = 2.2): Npc? =
         zone.npcs.minByOrNull { hypot(it.x - px, it.y - py) }
@@ -198,6 +288,30 @@ class GameState(
             monsters.add(MonsterState(nextId() + index, MonsterCatalog.byKind(spawn.kind), spawn.x, spawn.y))
         }
         if (zone.safe) log("${zone.name} — 안전지대입니다. 몬스터가 나타나지 않습니다.")
+    }
+
+    /** 인형을 소환하면 플레이어 발치에서 시작합니다. */
+    fun summonDoll(kind: DollKind) {
+        doll = kind
+        dollX = px - 0.65
+        dollY = py + 0.35
+    }
+
+    /** 인형이 플레이어 뒤를 천천히 따라옵니다. */
+    fun moveDoll(dt: Long) {
+        val kind = doll ?: return
+        val targetX = px - facingX.coerceIn(-1.0, 1.0) * 0.75
+        val targetY = py + 0.35
+        val follow = (dt / 1000.0 * 3.4).coerceIn(0.0, 1.0)
+        dollX += (targetX - dollX) * follow
+        dollY += (targetY - dollY) * follow
+        if (dollX.isNaN() || dollY.isNaN()) {
+            dollX = px
+            dollY = py + 0.35
+        }
+        if (kind == DollKind.DEATH_KNIGHT && elapsedMs % 1_000 < dt) {
+            effect(EffectKind.SHIELD, dollX, dollY - 0.35, "", 700)
+        }
     }
 }
 
@@ -243,9 +357,19 @@ sealed interface GameCommand {
     data class AllocateStat(val stat: StatKind) : GameCommand
     data class Equip(val uid: Long) : GameCommand
     data class Unequip(val category: ItemCategory) : GameCommand
+
+    /** 장비 창에서 특정 칸(반지1·반지2 등)을 벗깁니다. */
+    data class UnequipSlot(val slot: EquipSlot) : GameCommand
+
+    /** 가방의 물약·먹을거리·변신 주문서·마법서·마법인형을 씁니다. */
+    data class UseItem(val uid: Long) : GameCommand
+
     data class Buy(val itemId: String, val count: Int) : GameCommand
     data class Sell(val uid: Long) : GameCommand
     data class EnhanceItem(val uid: Long) : GameCommand
+
+    /** 지정한 주문서(축복·저주 포함)로 강화합니다. */
+    data class EnhanceWith(val uid: Long, val scrollId: String) : GameCommand
     data class CreateCharacter(val name: String, val job: Job) : GameCommand
     data object Respawn : GameCommand
     data class Deposit(val uid: Long) : GameCommand
@@ -321,9 +445,26 @@ class OfflineWorldEngine(
             checkPortal()
         }
         moveMonsters(dt)
+        moveDoll(dt)
         pickUpLoot(dt)
         ageEffects(dt)
+        expireBuffs()
         revision++
+    }
+
+    /** 변신·버프가 끝나면 알려 줍니다. */
+    private fun expireBuffs() {
+        if (state.polyKind != null && !state.buffActive(BuffKind.POLYMORPH)) {
+            val name = state.polyKind?.let { Polymorph.label(it) } ?: "변신"
+            state.polyKind = null
+            state.log("$name 이(가) 풀렸습니다.", LogTone.NORMAL)
+        }
+    }
+
+    /** 인형이 플레이어 뒤를 따라옵니다. */
+    private fun moveDoll(dt: Long) {
+        if (state.dead) return
+        state.moveDoll(dt)
     }
 
     // ------------------------------------------------------------------ 명령 처리
@@ -366,6 +507,8 @@ class OfflineWorldEngine(
             }
             is GameCommand.Equip -> equip(command.uid)
             is GameCommand.Unequip -> unequip(command.category)
+            is GameCommand.UnequipSlot -> unequip(command.slot)
+            is GameCommand.UseItem -> useItem(command.uid)
             is GameCommand.Buy -> {
                 val result = Shop.buy(state.player, state.inventory, command.itemId, command.count)
                 state.log(result.message, if (result.ok) LogTone.GOOD else LogTone.BAD)
@@ -380,7 +523,8 @@ class OfflineWorldEngine(
                     state.log(result.message, if (result.ok) LogTone.GOOD else LogTone.BAD)
                 }
             }
-            is GameCommand.EnhanceItem -> enhance(command.uid)
+            is GameCommand.EnhanceItem -> enhance(command.uid, null)
+            is GameCommand.EnhanceWith -> enhance(command.uid, command.scrollId)
             is GameCommand.CreateCharacter -> {
                 state.player = PlayerState(
                     name = command.name.ifBlank { "지니" },
@@ -392,6 +536,10 @@ class OfflineWorldEngine(
                 state.zone = Zones.of(state.zoneId)
                 state.questLog.restore(0, 0, 0)
                 state.skills.reset()
+                state.buffs.clear()
+                state.polyKind = null
+                state.doll = null
+                state.learned.clear()
                 state.spawnZoneMonsters()
                 state.log("${state.player.name} (${command.job.korean}) 캐릭터를 만들었습니다.", LogTone.LEVEL)
             }
@@ -408,7 +556,7 @@ class OfflineWorldEngine(
 
     // ------------------------------------------------------------------ 이동
 
-    private fun speed(): Double = (3.1 * if (state.hasteActive()) 1.35 else 1.0)
+    private fun speed(): Double = 3.1 * state.moveScale()
 
     private fun movePlayer(dt: Long) {
         var dx = state.moveX
@@ -478,13 +626,24 @@ class OfflineWorldEngine(
 
     private fun attackMonster(target: MonsterState) {
         if (state.attackCooldownMs > 0 || state.dead) return
-        val interval = (state.player.job.attackIntervalMs * if (state.hasteActive()) 0.85 else 1.0).toLong()
+        if (state.loadLevel().blocksCombat) {
+            state.warn("너무 무거워서 팔이 들리지 않습니다. (무게 ${Carry.percent(state.loadRatio())}%)")
+            return
+        }
+        val interval = (state.player.job.attackIntervalMs * state.attackIntervalScale())
+            .toLong().coerceAtLeast(140L)
         state.attackCooldownMs = interval
         state.facingX = target.x - state.px
         state.facingY = target.y - state.py
         // 휘두르는 소리는 맞고 빗나가는 것과 상관없이 늘 납니다.
         state.cue(Feedback.swing)
-        val outcome = Combat.playerAttack(state.player, state.equipment, target.def, rng)
+        // 요정은 활을 쏘면 화살을 한 발 씨 쒠니다.
+        val powerScale = arrowPowerScale()
+        val outcome = Combat.playerAttack(
+            state.player, state.equipment, target.def, rng,
+            bonusDamage = state.bonusAttack(),
+            powerScale = powerScale
+        )
         if (!outcome.hit) {
             state.effect(EffectKind.MISS, target.x, target.y - 0.4, "MISS", 700)
             return
@@ -527,6 +686,27 @@ class OfflineWorldEngine(
         if (target.hp <= 0) killMonster(target)
     }
 
+    /**
+     * 요정이 활을 쏘는 순간 화살을 하나 쒠니다.
+     * 화살이 없으면 활을 지팡이 삼아 약하게 때리고(powerScale 0.45) 안내를 남깁니다.
+     */
+    private fun arrowPowerScale(): Double {
+        if (state.player.job != Job.ELF) return 1.0
+        val weapon = state.equipment.weapon ?: return 1.0
+        if (weapon.def.id != Items.BOW) return 1.0
+        val arrow = when {
+            state.inventory.countOf(Items.MYTHRIL_ARROW) > 0 -> Items.MYTHRIL_ARROW
+            state.inventory.countOf(Items.SILVER_ARROW) > 0 -> Items.SILVER_ARROW
+            else -> null
+        }
+        if (arrow == null) {
+            state.warn("화살이 다 떨어졌습니다. 은화살을 사 두세요. (근접 약공격)")
+            return 0.45
+        }
+        state.inventory.remove(arrow, 1)
+        return if (arrow == Items.MYTHRIL_ARROW) 1.15 else 1.0
+    }
+
     private fun killMonster(target: MonsterState) {
         target.hp = 0
         target.mode = MonsterMode.DEAD
@@ -535,11 +715,16 @@ class OfflineWorldEngine(
         if (state.autoTargetUid == target.uid) state.autoTargetUid = null
 
         val reward = Loot.roll(target.def, rng)
+        // 매력(CHA)은 아데나를, 마법인형은 아데나·경험치를 더 챙겨 줍니다.
+        val doll = state.doll
+        val chaBonus = 100 + state.player.cha / 3
+        val dollBonus = if (doll != null && doll.adenaPercent > 0) 100 + doll.adenaPercent else 100
+        val adena = reward.adena * chaBonus / 100 * dollBonus / 100
         // 아데나도 아이템처럼 바닥에 떨어집니다(가까이 가면 자석처럼 빨려 와 줍힙니다).
-        if (reward.adena > 0) {
+        if (adena > 0) {
             state.dropItem(
                 Items.ADENA,
-                reward.adena.toInt(),
+                adena.toInt(),
                 x = target.x + rng.nextDouble() * 0.5 - 0.25,
                 y = target.y + rng.nextDouble() * 0.4 - 0.1
             )
@@ -556,7 +741,13 @@ class OfflineWorldEngine(
         if (reward.adena > 0 || reward.drops.isNotEmpty()) {
             state.effect(EffectKind.SPARK, target.x, target.y - 0.3, "", 460)
         }
-        val levels = Progression.addExp(state.player, target.def.exp.toLong())
+        // 마법인형은 경험치도 조금 더 줍니다.
+        val expGain = if (doll != null && doll.expPercent > 0) {
+            target.def.exp.toLong() * (100 + doll.expPercent) / 100
+        } else {
+            target.def.exp.toLong()
+        }
+        val levels = Progression.addExp(state.player, expGain)
         if (levels > 0) {
             state.levelFlashMs = 1600
             state.effect(EffectKind.LEVEL, state.px, state.py - 1.0, "LEVEL UP!", 1600)
@@ -647,9 +838,13 @@ class OfflineWorldEngine(
             state.effect(EffectKind.MISS, state.px, state.py - 0.5, "MISS", 700)
             return
         }
-        state.player.damage(outcome.damage)
+        // 이뮨 투 함과 지혜(WIS)가 받는 피해를 줄여 줍니다.
+        val immune = if (state.buffActive(BuffKind.IMMUNE_TO_HARM)) 0.65 else 1.0
+        val wisdom = (1.0 - state.player.wis / 500.0).coerceIn(0.85, 1.0)
+        val taken = (outcome.damage * immune * wisdom).toInt().coerceAtLeast(1)
+        state.player.damage(taken)
         state.hitFlashMs = 180
-        state.effect(EffectKind.DAMAGE, state.px, state.py - 0.6, "-${outcome.damage}")
+        state.effect(EffectKind.DAMAGE, state.px, state.py - 0.6, "-$taken")
         state.effect(EffectKind.SPARK, state.px, state.py - 0.45, "", 230)
         state.cue(Feedback.hurt)
         state.shake(Feedback.hurt.shakeMs, Feedback.hurt.shakePower)
@@ -745,11 +940,30 @@ class OfflineWorldEngine(
     }
 
     private fun regen(dt: Long) {
-        state.regenTimerMs += if (state.hasteActive()) dt * 2 else dt
+        // 포만감은 게임 안 시간이 홀러도 조금씨 줄어듭니다.
+        state.satietyTimerMs += dt
+        while (state.satietyTimerMs >= Satiety.DRAIN_MS) {
+            state.satietyTimerMs -= Satiety.DRAIN_MS
+            if (state.player.satiety > 0) state.player.satiety--
+        }
+        state.regenTimerMs += dt
         if (state.regenTimerMs >= 2500) {
             state.regenTimerMs = 0
+            val ratio = state.loadRatio()
+            when {
+                state.player.satiety <= 0 -> {
+                    state.warnRegen("배가 고파 회복되지 않습니다. 고기나 빵을 먹으세요.")
+                    return
+                }
+                ratio >= Carry.HEAVY_RATIO -> {
+                    state.warnRegen("무게가 ${Carry.percent(ratio)}% 라 회복되지 않습니다. 짐을 줄이세요.")
+                    return
+                }
+            }
             if (state.player.hp < state.player.maxHp()) state.player.heal(1 + state.player.level / 3)
-            if (state.player.mp < state.player.maxMp()) state.player.restoreMana(1 + state.player.level / 4)
+            val mpGain = 1 + state.player.level / 4 + state.player.wis / 10 +
+                    if (state.buffActive(BuffKind.WISDOM)) 4 else 0
+            if (state.player.mp < state.player.maxMp()) state.player.restoreMana(mpGain)
         }
     }
 
@@ -851,6 +1065,26 @@ class OfflineWorldEngine(
         }
     }
 
+    private fun useItem(uid: Long) {
+        if (state.dead) return
+        val stack = state.inventory.findByUid(uid)
+        if (stack == null) {
+            state.log("가방에서 물건을 찾지 못했습니다.", LogTone.BAD)
+            return
+        }
+        val def = stack.def
+        when {
+            def.id == Items.RETURN_SCROLL -> useReturnScroll()
+            def.id == Items.TELEPORT_SCROLL -> useTeleportScroll()
+            ItemCatalog.usable(def) -> {
+                if (state.actionCooldownMs > 0) return
+                consume(stack)
+            }
+            def.equippable || def.arrow -> state.log("${def.name}은(는) 장비 창이나 공격할 때 씁니다.", LogTone.NORMAL)
+            else -> state.log("${def.name}은(는) 그냥 쓰는 물건이 아닙니다.", LogTone.NORMAL)
+        }
+    }
+
     private fun usePotion(itemId: String): Boolean {
         if (state.actionCooldownMs > 0) return false
         val def = ItemCatalog.def(itemId)
@@ -859,24 +1093,106 @@ class OfflineWorldEngine(
             state.actionCooldownMs = 500
             return false
         }
-        state.inventory.remove(itemId, 1)
+        val stack = state.inventory.find(itemId) ?: return false
+        consume(stack)
+        return true
+    }
+
+    /** 가방의 물건 하나를 실제로 씁니다(물약·먹을거리·변신·인형·마법서). */
+    private fun consume(stack: ItemStack) {
+        val def = stack.def
+        if (!def.usableBy(state.player.job)) {
+            state.log("${state.player.job.korean}는 ${def.name}을(를) 쓸 수 없습니다.", LogTone.BAD)
+            return
+        }
+        if (state.player.level < def.minLevel) {
+            state.log("${def.name}은(는) 레벨 ${def.minLevel} 부터 쓸 수 있습니다.", LogTone.BAD)
+            return
+        }
+        // 이미 배운 마법서는 다시 읽지 않습니다.
+        def.teaches?.let { skill ->
+            if (state.learned.contains(skill)) {
+                state.log("이미 ${skill.korean}을(를) 익혔습니다.", LogTone.NORMAL)
+                return
+            }
+        }
+        // 배가 부른데 먹으려 하면 그대로 둡니다.
+        if (def.satiety > 0 && state.player.satiety >= Satiety.FULL) {
+            state.log("배가 이미 부릅니다.", LogTone.NORMAL)
+            return
+        }
+        if (def.polyKind != null && state.polymorphed()) {
+            state.log("이미 변신 중입니다. (남은 ${state.buffRemaining(BuffKind.POLYMORPH) / 1000}초)", LogTone.NORMAL)
+            return
+        }
+        state.inventory.remove(def.id, 1)
         state.actionCooldownMs = 700
         state.cue(Feedback.potion)
         when {
-            def.heal > 0 -> {
-                state.player.heal(def.heal)
-                state.effect(EffectKind.HEAL, state.px, state.py - 0.7, "+${def.heal}")
-                state.log("${def.name} 사용 · HP +${def.heal}", LogTone.GOOD)
+            def.teaches != null -> learnSkill(def.teaches)
+            def.polyKind != null -> transform(def)
+            def.dollKind != null -> summonDollItem(def)
+            def.satiety > 0 -> {
+                val gained = state.player.eat(def.satiety)
+                state.effect(EffectKind.HEAL, state.px, state.py - 0.7, "+$gained 포만감")
+                state.log("${def.name} 을(를) 먹었습니다. 포만감 +$gained (${state.player.satiety}%)", LogTone.GOOD)
+            }
+            def.spBonus > 0 || def.mpRegenBonus > 0 -> {
+                state.buffs.apply(BuffKind.WISDOM, state.elapsedMs, def.hasteMs.takeIf { it > 0 } ?: 300_000)
+                state.effect(EffectKind.MANA, state.px, state.py - 0.7, "SP+")
+                state.effect(EffectKind.HEAL_CIRCLE, state.px, state.py, "", 1_000)
+                state.log("${def.name} 사용 · 마법 피해 +${def.spBonus}, MP 회복 증가", LogTone.GOOD)
+            }
+            def.secondHasteMs > 0 -> {
+                state.buffs.apply(BuffKind.SECOND_HASTE, state.elapsedMs, def.secondHasteMs)
+                state.effect(EffectKind.SHIELD, state.px, state.py - 0.45, "", 1_000)
+                state.effect(EffectKind.HEAL_CIRCLE, state.px, state.py, "", 1_200)
+                state.log("${def.name} 사용 · 2단 가속! (${def.secondHasteMs / 1000}초)", LogTone.GOOD)
             }
             def.hasteMs > 0 -> {
-                state.hasteUntilMs = state.elapsedMs + def.hasteMs
+                state.buffs.apply(BuffKind.HASTE, state.elapsedMs, def.hasteMs)
                 state.effect(EffectKind.HEAL, state.px, state.py - 0.7, "HASTE")
                 state.effect(EffectKind.SHIELD, state.px, state.py - 0.45, "", 900)
                 state.effect(EffectKind.HEAL_CIRCLE, state.px, state.py, "", 1_100)
-                state.log("${def.name} 사용 · 이동·공격 속도 상승", LogTone.GOOD)
+                state.log("${def.name} 사용 · 이동·공격 속도 상승 (${def.hasteMs / 1000}초)", LogTone.GOOD)
             }
+            def.heal > 0 -> {
+                state.player.heal(def.heal)
+                state.effect(EffectKind.HEAL, state.px, state.py - 0.8, "+${def.heal}")
+                state.log("${def.name} 사용 · HP +${def.heal}", LogTone.GOOD)
+            }
+            else -> state.log("${def.name} 사용", LogTone.NORMAL)
         }
-        return true
+    }
+
+    /** 마법서를 읽어 스킬을 익힙니다. */
+    private fun learnSkill(skill: SkillKind) {
+        state.learned.add(skill)
+        state.effect(EffectKind.LEVEL, state.px, state.py - 0.9, "NEW SKILL", 1_600)
+        state.cue(Feedback.levelUp)
+        state.log("${skill.korean}을(를) 익혔습니다! 스킬 창에서 바로 쓸 수 있습니다.", LogTone.LEVEL)
+    }
+
+    /** 변신 주문서: 정해진 시간 몬스터 모습이 되어 공격이 빨라집니다. */
+    private fun transform(def: ItemDef) {
+        val kind = def.polyKind ?: return
+        val duration = if (def.polyMs > 0) def.polyMs else 180_000
+        state.polyKind = kind
+        state.buffs.apply(BuffKind.POLYMORPH, state.elapsedMs, duration)
+        state.effect(EffectKind.LEVEL, state.px, state.py - 1.0, "POLY!", 1_200)
+        state.effect(EffectKind.AOE, state.px, state.py, "", 900)
+        state.cue(Feedback.levelUp)
+        state.shake(Feedback.levelUp.shakeMs, Feedback.levelUp.shakePower)
+        state.log("${def.name} 사용 · ${Polymorph.label(kind)} (${duration / 1000}초)", LogTone.GOOD)
+    }
+
+    /** 마법인형 소환. 이미 있으면 바뀝니다. */
+    private fun summonDollItem(def: ItemDef) {
+        val kind = def.dollKind ?: return
+        state.summonDoll(kind)
+        state.effect(EffectKind.SUMMON, state.dollX, state.dollY - 0.4, "소환!", 1_200)
+        state.effect(EffectKind.HEAL_CIRCLE, state.dollX, state.dollY, "", 1_000)
+        state.log("${kind.korean} 을(를) 소환했습니다. 뒤를 따라다니며 힘을 더합니다.", LogTone.GOOD)
     }
 
     private fun useReturnScroll() {
@@ -921,7 +1237,7 @@ class OfflineWorldEngine(
             return
         }
         state.attackCooldownMs = 900
-        val damage = 18 + state.player.intel * 2 + (state.equipment.weapon?.def?.magic ?: 0)
+        val damage = 18 + state.player.intel * 2 + (state.equipment.weapon?.def?.magic ?: 0) + state.spBonus()
         target.hp -= damage
         target.chasing = true
         target.hitFlashMs = 260
@@ -989,8 +1305,20 @@ class OfflineWorldEngine(
 
     private fun castSkill(kind: SkillKind) {
         if (state.dead) return
-        if (!Skills.unlocked(kind, state.player.level)) {
-            state.log("${kind.korean}은(는) 레벨 ${if (kind == SkillKind.ICE_SPEAR) 3 else 2} 부터 쓸 수 있습니다.", LogTone.BAD)
+        if (state.loadLevel().blocksCombat) {
+            // 스킬은 사용자가 직접 누를 때만 시도하므로 안내를 그대로 냅니다.
+            state.log(
+                "너무 무거워서 스킬을 쓸 수 없습니다. (무게 ${Carry.percent(state.loadRatio())}%)",
+                LogTone.BAD
+            )
+            return
+        }
+        if (!Skills.unlocked(kind, state.player.level, state.learned)) {
+            val reason = when {
+                kind.bookOnly -> "${kind.korean}은(는) 마법서로 배워야 쓸 수 있습니다."
+                else -> "${kind.korean}은(는) 레벨 ${kind.minLevel} 부터 쓸 수 있습니다."
+            }
+            state.log(reason, LogTone.BAD)
             return
         }
         if (!state.skillReady(kind)) {
@@ -1048,10 +1376,50 @@ class OfflineWorldEngine(
                 state.facingX = target.x - state.px
                 state.facingY = target.y - state.py
                 state.attackCooldownMs = 520
-                val damage = Skills.iceSpearDamage(state.player, state.equipment)
+                val damage = Skills.iceSpearDamage(state.player, state.equipment, state.spBonus())
                 applySkillDamage(target, damage, EffectKind.ICE_LANCE)
                 state.cue(Feedback.fireball)
                 state.log("아이스 스피어! ${target.def.name} 에게 $damage 피해", LogTone.NORMAL)
+            }
+            SkillKind.SUNBURST -> {
+                val target = state.nearestMonster(maxDistance = 5.5 + kind.extraRange)
+                if (target == null) {
+                    state.log("선버스트를 내릴 대상이 없습니다.", LogTone.BAD)
+                    return
+                }
+                state.player.spendMana(kind.mpCost)
+                state.skills.start(kind, state.elapsedMs)
+                state.facingX = target.x - state.px
+                state.facingY = target.y - state.py
+                state.attackCooldownMs = 700
+                val damage = Skills.sunburstDamage(state.player, state.equipment, state.spBonus())
+                // 좁은 범위(1.9타일)의 몬스터를 함께 태웁니다.
+                val near = state.monsters.filter { it.alive && state.distanceTo(it.x, it.y) < 99.0 }
+                    .filter { kotlin.math.hypot(it.x - target.x, it.y - target.y) <= 1.9 }
+                state.effect(EffectKind.AOE, target.x, target.y, "", 900)
+                state.effect(EffectKind.SKILL, target.x, target.y - 0.6, "선버스트!", 700)
+                state.cue(Feedback.fireball)
+                state.shake(Feedback.fireball.shakeMs, Feedback.fireball.shakePower)
+                for (monster in near) applySkillDamage(monster, damage, EffectKind.CRESCENT)
+                state.log("선버스트! ${near.size}마리에게 $damage 피해", LogTone.NORMAL)
+            }
+            SkillKind.IMMUNE_TO_HARM -> {
+                state.player.spendMana(kind.mpCost)
+                state.skills.start(kind, state.elapsedMs)
+                state.buffs.apply(BuffKind.IMMUNE_TO_HARM, state.elapsedMs, 45_000)
+                state.effect(EffectKind.SHIELD, state.px, state.py - 0.45, "", 1_100)
+                state.effect(EffectKind.HEAL_CIRCLE, state.px, state.py, "", 1_000)
+                state.cue(Feedback.heal)
+                state.log("이뮨 투 함! 45초 동안 마법 피해를 덜 받습니다.", LogTone.GOOD)
+            }
+            SkillKind.BLESS_WEAPON -> {
+                state.player.spendMana(kind.mpCost)
+                state.skills.start(kind, state.elapsedMs)
+                state.buffs.apply(BuffKind.BLESS_WEAPON, state.elapsedMs, 120_000)
+                state.effect(EffectKind.SHIELD, state.px, state.py - 0.45, "", 1_000)
+                state.effect(EffectKind.HEAL, state.px, state.py - 0.8, "ATK+")
+                state.cue(Feedback.enhanceTry)
+                state.log("블레스 웨폰! 2분 동안 공격력 +${Skills.BLESS_WEAPON_ATTACK}", LogTone.GOOD)
             }
         }
     }
@@ -1083,10 +1451,7 @@ class OfflineWorldEngine(
             state.log("이미 ${state.zone.name}에 있습니다.", LogTone.NORMAL)
             return
         }
-        val target = when (zoneId) {
-            Zones.FIELD, Zones.DUNGEON -> Zones.of(zoneId)
-            else -> Zones.of(Zones.VILLAGE)
-        }
+        val target = Zones.of(if (Zones.exists(zoneId)) zoneId else Zones.VILLAGE)
         if (state.zoneId != Zones.VILLAGE) {
             // 마을 밖에서는 마을지기의 빛을 받을 수 없습니다.
             if (state.npcNear(2.6)?.role != NpcRole.TELEPORTER) {
@@ -1094,7 +1459,7 @@ class OfflineWorldEngine(
                 return
             }
         }
-        val cost = if (target.id == Zones.VILLAGE) 0L else 500L
+        val cost = Zones.teleportCost(target.id)
         if (state.player.adena < cost) {
             state.log("아데나가 모자랍니다. (필요 ${cost})", LogTone.BAD)
             return
@@ -1102,11 +1467,7 @@ class OfflineWorldEngine(
         state.player.adena -= cost
         state.zoneId = target.id
         state.zone = target
-        val (x, y) = when (target.id) {
-            Zones.FIELD -> 23.5 to 4.5
-            Zones.DUNGEON -> 19.5 to 5.5
-            else -> 19.5 to 26.0
-        }
+        val (x, y) = Zones.entryPoint(target.id)
         state.px = x
         state.py = y
         state.zoneCooldownMs = 2_500
@@ -1151,7 +1512,23 @@ class OfflineWorldEngine(
         state.log("${stack.name} 해제", LogTone.NORMAL)
     }
 
-    private fun enhance(uid: Long) {
+    /** 장비 창의 한 칸(반지2 포함)을 벗깁니다. */
+    private fun unequip(slot: EquipSlot) {
+        val stack = state.equipment.unequip(slot)
+        if (stack == null) {
+            state.log("${slot.korean} 칸이 비어 있습니다.", LogTone.NORMAL)
+            return
+        }
+        if (state.inventory.isFull()) {
+            state.equipment.put(slot, stack)
+            state.log("가방이 가득 차서 벗을 수 없습니다.", LogTone.BAD)
+            return
+        }
+        state.inventory.addStack(stack)
+        state.log("${stack.name} 해제", LogTone.NORMAL)
+    }
+
+    private fun enhance(uid: Long, scrollId: String?) {
         val inBag = state.inventory.slots.firstOrNull { it.uid == uid }
         val equipped = state.equipment.all().firstOrNull { it.uid == uid }
         val stack = inBag ?: equipped
@@ -1159,11 +1536,23 @@ class OfflineWorldEngine(
             state.log("강화할 장비를 찾지 못했습니다.", LogTone.BAD)
             return
         }
-        if (!Enhancement.canEnhance(stack)) {
+        val scroll = scrollId ?: Enhancement.scrollFor(stack)
+        if (scroll == null) {
             state.log(Enhancement.describe(stack), LogTone.BAD)
             return
         }
-        val scroll = Enhancement.scrollFor(stack) ?: return
+        val precheck = when {
+            !stack.def.enhanceable -> "이 부위는 강화할 수 없습니다. (무기·갑옷만 데이·젤을 쒩니다)"
+            !Enhancement.accepts(stack, scroll) -> "${ItemCatalog.def(scroll).name}은(는) 이 장비에 쓸 수 없습니다."
+            stack.enhance >= Enhancement.MAX_LEVEL -> "이미 최대 강화입니다."
+            Enhancement.effectOf(scroll) == ScrollEffect.CURSED && stack.enhance <= 0 ->
+                "더 낮출 강화 수치가 없습니다."
+            else -> null
+        }
+        if (precheck != null) {
+            state.log(precheck, LogTone.BAD)
+            return
+        }
         if (state.inventory.countOf(scroll) <= 0) {
             state.log("${ItemCatalog.def(scroll).name}이(가) 없습니다.", LogTone.BAD)
             return
@@ -1229,13 +1618,7 @@ class OfflineWorldEngine(
         )
         if (result.destroyed) {
             if (inBag != null) state.inventory.slots.remove(inBag)
-            if (equipped != null) {
-                when (equipped.def.category) {
-                    ItemCategory.WEAPON -> state.equipment.weapon = null
-                    ItemCategory.ARMOR -> state.equipment.armor = null
-                    else -> Unit
-                }
-            }
+            if (equipped != null) state.equipment.unequip(equipped.def.category)
         }
     }
 

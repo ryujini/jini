@@ -3,7 +3,9 @@ package com.jinisoft.jini.jolraman.engine
 enum class Alignment { EVIL, NEUTRAL, GOOD }
 
 enum class MonsterKind {
-    SLIME, GOBLIN, ORC, WEREWOLF, BULL, SKELETON, GHOUL, DEATH_KNIGHT, WOLF, DRAGON
+    SLIME, GOBLIN, ORC, WEREWOLF, BULL, SKELETON, GHOUL, DEATH_KNIGHT, WOLF, DRAGON,
+    /** 용의 계곡·오만의 탑에서 만나는 고레벨 몬스터. */
+    DRAKE, WYVERN, OMAN_KNIGHT
 }
 
 /** 몬스터가 떨어뜨리는 것. [chance] 는 0..1. */
@@ -47,6 +49,8 @@ object MonsterCatalog {
         drops = listOf(
             DropSpec(Items.RED_POTION, 0.18, 1, 2),
             DropSpec(Items.BONE, 0.06),
+            DropSpec(Items.MEAT, 0.06),
+            DropSpec(Items.DOLL_SLIME, 0.004),
             DropSpec(Items.DAGGER, 0.01)
         )
     )
@@ -59,6 +63,10 @@ object MonsterCatalog {
             DropSpec(Items.RED_POTION, 0.16),
             DropSpec(Items.DAGGER, 0.02),
             DropSpec(Items.ORE, 0.10),
+            DropSpec(Items.BREAD, 0.18),
+            DropSpec(Items.SILVER_ARROW, 0.20, 5, 15),
+            DropSpec(Items.POLY_SKELETON, 0.012),
+            DropSpec(Items.GLOVES, 0.020),
             DropSpec(Items.DAI_SCROLL, 0.015)
         )
     )
@@ -70,6 +78,10 @@ object MonsterCatalog {
         drops = listOf(
             DropSpec(Items.GREEN_POTION, 0.14),
             DropSpec(Items.LEATHER_ARMOR, 0.03),
+            DropSpec(Items.MEAT, 0.16),
+            DropSpec(Items.DOLL_WOLF, 0.006),
+            DropSpec(Items.SILVER_ARROW, 0.10, 3, 9),
+            DropSpec(Items.BOOTS, 0.020),
             DropSpec(Items.LONG_SWORD, 0.02),
             DropSpec(Items.DAI_SCROLL, 0.02)
         )
@@ -82,6 +94,11 @@ object MonsterCatalog {
         drops = listOf(
             DropSpec(Items.RED_POTION, 0.20),
             DropSpec(Items.ORE, 0.14),
+            DropSpec(Items.BREAD, 0.12),
+            DropSpec(Items.COURAGE_POTION, 0.03),
+            DropSpec(Items.POLY_ORC, 0.02),
+            DropSpec(Items.TSHIRT, 0.020),
+            DropSpec(Items.BELT, 0.020),
             DropSpec(Items.LEATHER_ARMOR, 0.02),
             DropSpec(Items.LONG_SWORD, 0.015),
             DropSpec(Items.DAI_SCROLL, 0.02)
@@ -94,6 +111,9 @@ object MonsterCatalog {
         attackRange = 1.2, attackIntervalMs = 1250, alignment = Alignment.EVIL, size = 1.15f,
         drops = listOf(
             DropSpec(Items.GREEN_POTION, 0.16),
+            DropSpec(Items.ELVEN_WAFER, 0.03),
+            DropSpec(Items.NECKLACE, 0.015),
+            DropSpec(Items.MYTHRIL_ARROW, 0.08, 3, 8),
             DropSpec(Items.HELMET, 0.04),
             DropSpec(Items.LONG_SWORD, 0.03),
             DropSpec(Items.ZEL_SCROLL, 0.03)
@@ -104,7 +124,10 @@ object MonsterCatalog {
         MonsterKind.BULL, "들소", level = 4, maxHp = 42, atkMin = 2, atkMax = 5, ac = 1,
         exp = 10, adenaMin = 0, adenaMax = 0, speed = 1.2, aggroRadius = 0.0,
         attackRange = 1.2, attackIntervalMs = 1800, alignment = Alignment.GOOD, size = 1.1f,
-        drops = listOf(DropSpec(Items.ORE, 0.3, 1, 2))
+        drops = listOf(
+            DropSpec(Items.ORE, 0.3, 1, 2),
+            DropSpec(Items.MEAT, 0.4, 1, 2)
+        )
     )
 
     val SKELETON = MonsterDef(
@@ -114,6 +137,10 @@ object MonsterCatalog {
         drops = listOf(
             DropSpec(Items.BONE, 0.5, 1, 2),
             DropSpec(Items.CHAIN_ARMOR, 0.03),
+            DropSpec(Items.SILVER_ARROW, 0.15, 5, 12),
+            DropSpec(Items.SUNBURST_BOOK, 0.008),
+            DropSpec(Items.EARRING, 0.020),
+            DropSpec(Items.POLY_SKELETON, 0.02),
             DropSpec(Items.DAI_SCROLL, 0.06),
             DropSpec(Items.RED_POTION, 0.25, 1, 2)
         )
@@ -126,6 +153,10 @@ object MonsterCatalog {
         drops = listOf(
             DropSpec(Items.BONE, 0.42, 1, 2),
             DropSpec(Items.PLATE_ARMOR, 0.02),
+            DropSpec(Items.WISDOM_POTION, 0.03),
+            DropSpec(Items.RING_AC, 0.015),
+            DropSpec(Items.IMMUNE_BOOK, 0.008),
+            DropSpec(Items.MYTHRIL_ARROW, 0.10, 4, 10),
             DropSpec(Items.ZEL_SCROLL, 0.06),
             DropSpec(Items.GREEN_POTION, 0.2)
         )
@@ -139,6 +170,12 @@ object MonsterCatalog {
             DropSpec(Items.SOUL, 1.0),
             DropSpec(Items.ANCIENT_SWORD, 0.25),
             DropSpec(Items.BOSS_RING, 0.5),
+            DropSpec(Items.POLY_DEATH_KNIGHT, 0.30),
+            DropSpec(Items.DOLL_DEATH_KNIGHT, 0.12),
+            DropSpec(Items.BLESSED_WEAPON_SCROLL, 0.30),
+            DropSpec(Items.BLESSED_ARMOR_SCROLL, 0.30),
+            DropSpec(Items.CURSED_SCROLL, 0.30),
+            DropSpec(Items.IMMUNE_BOOK, 0.15),
             DropSpec(Items.DAI_SCROLL, 0.5, 1, 2),
             DropSpec(Items.ZEL_SCROLL, 0.5, 1, 2)
         )
@@ -152,12 +189,69 @@ object MonsterCatalog {
             DropSpec(Items.SOUL, 1.0, 1, 2),
             DropSpec(Items.ANCIENT_SWORD, 0.35),
             DropSpec(Items.BOSS_RING, 0.6),
+            DropSpec(Items.POLY_DEATH_KNIGHT, 0.40),
+            DropSpec(Items.DOLL_DEATH_KNIGHT, 0.20),
+            DropSpec(Items.BLESSED_WEAPON_SCROLL, 0.40),
+            DropSpec(Items.BLESSED_ARMOR_SCROLL, 0.40),
+            DropSpec(Items.CURSED_SCROLL, 0.40),
+            DropSpec(Items.BLESS_WEAPON_BOOK, 0.20),
             DropSpec(Items.DAI_SCROLL, 0.6, 1, 2),
             DropSpec(Items.ZEL_SCROLL, 0.6, 1, 2)
         )
     )
 
-    private val all = listOf(SLIME, GOBLIN, ORC, WEREWOLF, BULL, SKELETON, GHOUL, DEATH_KNIGHT, WOLF, DRAGON)
+    val DRAKE = MonsterDef(
+        MonsterKind.DRAKE, "드레이크", level = 32, maxHp = 5_200, atkMin = 58, atkMax = 78, ac = 28,
+        exp = 7_800, adenaMin = 9_000, adenaMax = 16_000, speed = 2.2, aggroRadius = 7.0,
+        attackRange = 1.8, attackIntervalMs = 1400, alignment = Alignment.EVIL, size = 1.5f,
+        drops = listOf(
+            DropSpec(Items.SOUL, 0.8),
+            DropSpec(Items.ANCIENT_SWORD, 0.20),
+            DropSpec(Items.POLY_DEATH_KNIGHT, 0.05),
+            DropSpec(Items.BLESSED_WEAPON_SCROLL, 0.10),
+            DropSpec(Items.RING_STR, 0.050),
+            DropSpec(Items.BELT, 0.050),
+            DropSpec(Items.MYTHRIL_ARROW, 0.30, 10, 30),
+            DropSpec(Items.MEAT, 0.5, 1, 2)
+        )
+    )
+
+    val WYVERN = MonsterDef(
+        MonsterKind.WYVERN, "와이번", level = 38, maxHp = 9_000, atkMin = 70, atkMax = 95, ac = 34,
+        exp = 16_000, adenaMin = 20_000, adenaMax = 35_000, speed = 2.4, aggroRadius = 8.5,
+        attackRange = 2.0, attackIntervalMs = 1300, alignment = Alignment.EVIL, boss = true, size = 1.8f,
+        drops = listOf(
+            DropSpec(Items.SOUL, 1.0, 1, 2),
+            DropSpec(Items.ANCIENT_SWORD, 0.40),
+            DropSpec(Items.POLY_DEATH_KNIGHT, 0.40),
+            DropSpec(Items.DOLL_DEATH_KNIGHT, 0.30),
+            DropSpec(Items.BLESSED_WEAPON_SCROLL, 0.40),
+            DropSpec(Items.BLESSED_ARMOR_SCROLL, 0.40),
+            DropSpec(Items.BLESS_WEAPON_BOOK, 0.25)
+        )
+    )
+
+    val OMAN_KNIGHT = MonsterDef(
+        MonsterKind.OMAN_KNIGHT, "오만의 기사", level = 28, maxHp = 2_800, atkMin = 44, atkMax = 60, ac = 24,
+        exp = 4_200, adenaMin = 3_600, adenaMax = 6_500, speed = 2.1, aggroRadius = 6.5,
+        attackRange = 1.6, attackIntervalMs = 1250, alignment = Alignment.EVIL, size = 1.25f,
+        drops = listOf(
+            DropSpec(Items.SOUL, 0.5),
+            DropSpec(Items.SUNBURST_BOOK, 0.05),
+            DropSpec(Items.IMMUNE_BOOK, 0.04),
+            DropSpec(Items.BLESSED_ARMOR_SCROLL, 0.08),
+            DropSpec(Items.NECKLACE, 0.050),
+            DropSpec(Items.EARRING, 0.050),
+            DropSpec(Items.DAI_SCROLL, 0.20),
+            DropSpec(Items.ZEL_SCROLL, 0.20),
+            DropSpec(Items.MEAT, 0.4)
+        )
+    )
+
+    private val all = listOf(
+        SLIME, GOBLIN, ORC, WEREWOLF, BULL, SKELETON, GHOUL, DEATH_KNIGHT, WOLF, DRAGON,
+        DRAKE, WYVERN, OMAN_KNIGHT
+    )
 
     fun byKind(kind: MonsterKind): MonsterDef = all.first { it.kind == kind }
 

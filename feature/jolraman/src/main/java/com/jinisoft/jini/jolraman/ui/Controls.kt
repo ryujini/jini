@@ -51,11 +51,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.jolraman.engine.BuffKind
+import com.jinisoft.jini.jolraman.engine.Carry
 import com.jinisoft.jini.jolraman.engine.CombatPower
 import com.jinisoft.jini.jolraman.engine.GameState
 import com.jinisoft.jini.jolraman.engine.ItemCatalog
 import com.jinisoft.jini.jolraman.engine.Items
+import com.jinisoft.jini.jolraman.engine.LoadLevel
 import com.jinisoft.jini.jolraman.engine.LogTone
+import com.jinisoft.jini.jolraman.engine.Polymorph
 import com.jinisoft.jini.jolraman.engine.Progression
 import com.jinisoft.jini.jolraman.engine.SkillKind
 import com.jinisoft.jini.jolraman.engine.Skills
@@ -167,6 +171,81 @@ fun PlayerCard(state: GameState, assets: GameAssets) {
             Spacer(Modifier.width(6.dp))
             Text("전투력 ${CombatPower.of(player, state.equipment)}", color = Color(0xFFFFB86B), fontSize = 9.sp, fontWeight = FontWeight.Bold)
         }
+        // 무게·포만감: 50% 부터 회복이 멈추고 82% 부터는 싸울 수 없습니다.
+        val load = state.loadLevel()
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "무게 ${Carry.percent(state.loadRatio())}%",
+                color = when (load) {
+                    LoadLevel.OVERLOADED -> Color(0xFFFF9A8A)
+                    LoadLevel.HEAVY -> Color(0xFFFFD75E)
+                    else -> HudColors.Muted
+                },
+                fontSize = 8.sp
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "포만감 ${player.satiety}%",
+                color = if (player.satiety <= 0) Color(0xFFFF9A8A) else HudColors.Muted,
+                fontSize = 8.sp
+            )
+            if (load == LoadLevel.OVERLOADED) {
+                Spacer(Modifier.width(4.dp))
+                Text("과적!", color = Color(0xFFFF5A3C), fontSize = 8.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/**
+ * 걸린 버프·변신·마법인형 줄.
+ * 아이콘 대신 색점과 남은 시간(분:초)을 적어, 공간을 적게 쓰면서도 한눈에 보이게 합니다.
+ */
+@Composable
+fun BuffStrip(state: GameState, modifier: Modifier = Modifier) {
+    val buffs = state.buffs.snapshot(state.elapsedMs)
+    val poly = state.activePoly()
+    val doll = state.doll
+    if (buffs.isEmpty() && poly == null && doll == null) return
+    val compact = LocalConfiguration.current.screenWidthDp < 720
+    Row(
+        modifier
+            .padding(top = 4.dp)
+            .width(if (compact) 212.dp else 236.dp),
+        horizontalArrangement = Arrangement.spacedBy(3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        for ((kind, left) in buffs) {
+            BuffChip(kind.korean, left, Color(kind.colorArgb))
+        }
+        if (poly != null && buffs.none { it.first == BuffKind.POLYMORPH }) {
+            BuffChip(Polymorph.label(poly), 0, Color(Polymorph.auraArgb(poly)))
+        }
+        if (doll != null) {
+            BuffChip(doll.korean, -1, Color(0xFF9FE0FF))
+        }
+    }
+}
+
+@Composable
+private fun BuffChip(label: String, remainingMs: Long, color: Color) {
+    val text = when {
+        remainingMs < 0 -> label
+        remainingMs == 0L -> label
+        remainingMs >= 60_000 -> "${label} ${remainingMs / 60_000}분"
+        else -> "${label} ${(remainingMs + 999) / 1000}초"
+    }
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(color.copy(alpha = 0.18f))
+            .border(1.dp, color.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+            .padding(horizontal = 4.dp, vertical = 1.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(Modifier.size(4.dp).clip(CircleShape).background(color))
+        Spacer(Modifier.width(3.dp))
+        Text(text, color = color, fontSize = 7.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 
@@ -246,6 +325,7 @@ fun MenuBar(
     onOpenEnhance: () -> Unit,
     onOpenQuest: () -> Unit,
     onOpenHelp: () -> Unit,
+    onOpenSkills: () -> Unit,
     onExit: () -> Unit
 ) {
     Column(horizontalAlignment = Alignment.End) {
@@ -278,6 +358,7 @@ fun MenuBar(
             HudIconButton(assets, AssetMap.BAG, "가방", onOpenInventory)
             HudIconButton(assets, AssetMap.ENHANCE, "강화", onOpenEnhance)
             HudIconButton(assets, AssetMap.QUEST, "퀘스트", onOpenQuest)
+            HudIconButton(assets, AssetMap.SKILL, "마법서", onOpenSkills)
             HudIconButton(assets, AssetMap.SETTINGS, "설정", onOpenHelp)
         }
         Spacer(Modifier.height(5.dp))
@@ -697,7 +778,7 @@ private fun SkillButton(
 ) {
     val remaining = state.skillRemaining(kind)
     val ratio = state.skillRatio(kind)
-    val unlocked = Skills.unlocked(kind, state.player.level)
+    val unlocked = Skills.unlocked(kind, state.player.level, state.learned)
     val enoughMp = state.player.mp >= kind.mpCost
     val ready = remaining <= 0L && enoughMp && unlocked
     Box(modifier.size(size)) {
@@ -739,7 +820,7 @@ private fun SkillButton(
         }
         if (!unlocked) {
             Text(
-                "Lv.${if (kind == SkillKind.ICE_SPEAR) 3 else 2}",
+                if (kind.bookOnly) "책" else "Lv.${kind.minLevel}",
                 color = HudColors.Muted,
                 fontSize = 9.sp,
                 modifier = Modifier.align(Alignment.Center)

@@ -44,10 +44,17 @@ class AssetMapTest {
     }
 
     @Test
-    fun `each zone has a map background`() {
+    fun `each old zone has a map background`() {
         assertEquals("maps/map_town.webp", AssetMap.map(Zones.VILLAGE))
         assertEquals("maps/map_field.webp", AssetMap.map(Zones.FIELD))
         assertEquals("maps/map_dungeon.webp", AssetMap.map(Zones.DUNGEON))
+    }
+
+    @Test
+    fun `new hunting grounds fall back to drawn tiles`() {
+        // 용의 계곡·오만의 탑은 지도 그림 없이 타일 그림으로 그립니다(APK 용량 유지).
+        assertNull(AssetMap.map(Zones.DRAGON_VALLEY))
+        assertNull(AssetMap.map(Zones.OMAN_TOWER))
     }
 
     @Test

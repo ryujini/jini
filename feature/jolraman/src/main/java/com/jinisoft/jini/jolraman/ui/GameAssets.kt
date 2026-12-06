@@ -27,10 +27,12 @@ import kotlin.math.roundToInt
  */
 object AssetMap {
 
-    fun map(zoneId: String): String = when (zoneId) {
+    fun map(zoneId: String): String? = when (zoneId) {
         Zones.FIELD -> "maps/map_field.webp"
         Zones.DUNGEON -> "maps/map_dungeon.webp"
-        else -> "maps/map_town.webp"
+        Zones.VILLAGE -> "maps/map_town.webp"
+        // 새로 연 고레벨 사냥터는 바닥을 도형으로 그립니다(지도 그림 없음).
+        else -> null
     }
 
     fun hero(job: Job): String = when (job) {
@@ -48,8 +50,11 @@ object AssetMap {
         MonsterKind.WOLF, MonsterKind.WEREWOLF -> "sprites/mob_wolf.png"
         MonsterKind.DEATH_KNIGHT -> "sprites/mob_deathknight.png"
         MonsterKind.DRAGON -> "sprites/mob_dragon.png"
+        MonsterKind.DRAKE -> "sprites/mob_dragon.png"
+        MonsterKind.WYVERN -> "sprites/mob_dragon.png"
         MonsterKind.BULL -> "sprites/mob_bull.png"
         MonsterKind.GHOUL -> "sprites/mob_skeleton.png"
+        MonsterKind.OMAN_KNIGHT -> "sprites/mob_deathknight.png"
     }
 
     fun npc(role: NpcRole): String = when (role) {
@@ -82,6 +87,8 @@ object AssetMap {
     const val SETTINGS = "icons/settings.png"
     const val POTION_RED = "icons/potion_red.png"
     const val POTION_BLUE = "icons/potion_blue.png"
+    /** 마법서(스킬) 패널 버튼. 기존 번개 그림을 씁니다. */
+    const val SKILL = "icons/lightning.png"
 }
 
 /**
@@ -121,7 +128,7 @@ class GameAssets(context: Context?) {
 
     /** 구역 지도를 미리 풀어 둡니다(이동할 때 끊김이 없게). */
     fun preloadZone(zoneId: String) {
-        schedule(AssetMap.map(zoneId))
+        AssetMap.map(zoneId)?.let { schedule(it) }
         schedule(AssetMap.hero(Job.KNIGHT))
     }
 

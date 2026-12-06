@@ -230,6 +230,7 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
         // ── 좌측 상단: 초상화 + Lv/HP/MP/EXP/전투력 + 메인 퀘스트 배너
         Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = edge, top = 6.dp)) {
             PlayerCard(state, game.assets)
+            BuffStrip(state)
             QuestBanner(state, onClaim = { game.post(GameCommand.ClaimQuest) })
         }
 
@@ -246,6 +247,7 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                 onOpenInventory = { game.panel = GamePanel.INVENTORY },
                 onOpenEnhance = { game.panel = GamePanel.ENHANCE },
                 onOpenQuest = { game.panel = GamePanel.QUEST },
+                onOpenSkills = { game.panel = GamePanel.SKILLS },
                 onOpenHelp = { game.panel = GamePanel.HELP },
                 onExit = {
                     game.save()

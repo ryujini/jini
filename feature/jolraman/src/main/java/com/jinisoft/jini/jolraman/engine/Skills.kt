@@ -3,11 +3,8 @@ package com.jinisoft.jini.jolraman.engine
 import kotlin.math.max
 
 /**
- * 스킬 세 가지. 시안 2·3번 오른쪽 아래의 부채꼴 스킬 버튼이 이 정의를 그대로 씁니다.
- *
- * - [POWER_SLASH] : 붉은 초승달 검기. 가까운 적 하나에게 큰 피해.
- * - [ICE_SPEAR]   : 푸른 얼음 창. 조금 멀리 있는 적을 찌릅니다.
- * - [HEALING]     : 초록 힐링 마법진. HP 를 크게 회복합니다.
+ * 스킬. 처음 세 가지(검기·얼음·치유)는 레벨로 열리고,
+ * 마법서로 배우는 세 가지(선버스트·이뮨 투 함·블레스 웨폰)는 책을 써야 열립니다.
  */
 enum class SkillKind(
     val korean: String,
@@ -17,11 +14,25 @@ enum class SkillKind(
     /** assets 안의 아이콘 경로. */
     val icon: String,
     /** 기본 공격이 닿는 거리에서 이만큼 더 멀리까지 닿습니다(타일). */
-    val extraRange: Double
+    val extraRange: Double,
+    /** 마법서로만 배우는 스킬인지. */
+    val bookOnly: Boolean = false
 ) {
     POWER_SLASH("파워 슬래시", "검기", 8, 4_000, "icons/power_slash.png", 0.6),
     ICE_SPEAR("아이스 스피어", "얼음", 12, 6_000, "icons/ice_spear.png", 3.4),
-    HEALING("힐링", "치유", 15, 9_000, "icons/heal.png", 0.0)
+    HEALING("힐링", "치유", 15, 9_000, "icons/heal.png", 0.0),
+    SUNBURST("선버스트", "성광", 25, 9_000, "icons/lightning.png", 1.2, bookOnly = true),
+    IMMUNE_TO_HARM("이뮨 투 함", "마방", 20, 30_000, "icons/heal.png", 0.0, bookOnly = true),
+    BLESS_WEAPON("블레스 웨폰", "축복", 18, 25_000, "icons/enhance.png", 0.0, bookOnly = true);
+
+    /** 레벨만으로 열리는 스킬의 필요 레벨(마법서 스킬은 0). */
+    val minLevel: Int
+        get() = when (this) {
+            POWER_SLASH -> 1
+            ICE_SPEAR -> 3
+            HEALING -> 2
+            else -> 0
+        }
 }
 
 /** 스킬 피해·회복 계산(순수 함수 — 단위 테스트로 확인합니다). */
@@ -35,21 +46,33 @@ object Skills {
         return max(6, raw * 18 / 10)
     }
 
-    /** 아이스 스피어: 지팡이 마법 + 지능 + 레벨. */
-    fun iceSpearDamage(player: PlayerState, equipment: Equipment): Int {
+    /** 아이스 스피어: 지팡이 마법 + 지능 + 레벨(+ 지혜의 물약 SP). */
+    fun iceSpearDamage(player: PlayerState, equipment: Equipment, spBonus: Int = 0): Int {
         val magic = equipment.weapon?.def?.magic ?: 0
-        val raw = magic + player.intel + player.level
+        val raw = magic + player.intel + player.level + spBonus
         return max(8, raw * 16 / 10)
     }
 
     /** 힐링: 지능과 레벨을 따라 회복량이 늘어납니다. */
     fun healAmount(player: PlayerState): Int = 28 + player.intel * 2 + player.level * 2
 
-    /** 이 스킬이 지금 레벨에 열려 있는지. 1레벨부터 모두 쓸 수 있습니다. */
-    fun unlocked(kind: SkillKind, level: Int): Boolean = when (kind) {
-        SkillKind.POWER_SLASH -> level >= 1
-        SkillKind.ICE_SPEAR -> level >= 3
-        SkillKind.HEALING -> level >= 2
+    /** 선버스트: 지능·지혜·마법 피해(SP)를 모아 좁은 범위를 태웁니다. */
+    fun sunburstDamage(player: PlayerState, equipment: Equipment, spBonus: Int = 0): Int {
+        val magic = equipment.weapon?.def?.magic ?: 0
+        val raw = magic + player.intel + player.wis / 2 + player.level + spBonus
+        return max(20, raw * 15 / 10)
+    }
+
+    /** 블레스 웨폰이 더해 주는 공격력. */
+    const val BLESS_WEAPON_ATTACK = 6
+
+    /** 이 스킬이 지금 레벨에 열려 있는지(마법서 스킬은 레벨로 열리지 않습니다). */
+    fun unlocked(kind: SkillKind, level: Int): Boolean = unlocked(kind, level, emptySet())
+
+    /** 배운 마법서([learned])를 함께 봅니다. */
+    fun unlocked(kind: SkillKind, level: Int, learned: Set<SkillKind>): Boolean = when {
+        kind.bookOnly -> learned.contains(kind)
+        else -> level >= kind.minLevel
     }
 }
 

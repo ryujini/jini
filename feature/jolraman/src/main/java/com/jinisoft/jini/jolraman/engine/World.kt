@@ -92,18 +92,45 @@ object Zones {
     const val VILLAGE = "village"
     const val FIELD = "field"
     const val DUNGEON = "dungeon"
+    const val DRAGON_VALLEY = "dragon_valley"
+    const val OMAN_TOWER = "oman_tower"
 
     private val cache = HashMap<String, Zone>()
+
+    fun exists(id: String): Boolean =
+        id == VILLAGE || id == FIELD || id == DUNGEON || id == DRAGON_VALLEY || id == OMAN_TOWER
 
     fun of(id: String): Zone = cache.getOrPut(id) {
         when (id) {
             DUNGEON -> buildDungeon()
             FIELD -> buildField()
+            DRAGON_VALLEY -> buildValley()
+            OMAN_TOWER -> buildTower()
             else -> buildVillage()
         }
     }
 
-    fun all(): List<Zone> = listOf(of(VILLAGE), of(FIELD), of(DUNGEON))
+    fun all(): List<Zone> =
+        listOf(of(VILLAGE), of(FIELD), of(DUNGEON), of(DRAGON_VALLEY), of(OMAN_TOWER))
+
+    /** 마을지기에게 이동을 부탁할 때 내는 값. 마을은 무료입니다. */
+    fun teleportCost(zoneId: String): Long = when (zoneId) {
+        VILLAGE -> 0L
+        FIELD -> 500L
+        DUNGEON -> 800L
+        DRAGON_VALLEY -> 1_200L
+        OMAN_TOWER -> 1_500L
+        else -> 500L
+    }
+
+    /** 순간이동으로 도착하는 자리. */
+    fun entryPoint(zoneId: String): Pair<Double, Double> = when (zoneId) {
+        FIELD -> 23.5 to 4.5
+        DUNGEON -> 19.5 to 5.5
+        DRAGON_VALLEY -> 5.5 to 38.5
+        OMAN_TOWER -> 18.0 to 38.5
+        else -> 19.5 to 26.0
+    }
 
     private fun hash(x: Int, y: Int, seed: Int): Double {
         var h = x * 374761393 + y * 668265263 + seed * 2147483647
@@ -184,7 +211,9 @@ object Zones {
             tiles = blank(w, h, Terrain.GRASS),
             portals = listOf(
                 Portal(23.5, 2.0, 1.2, VILLAGE, 19.5, 8.0, "말하는 섬 마을"),
-                Portal(24.5, 41.5, 1.4, DUNGEON, 19.5, 4.5, "글루디오 던전")
+                Portal(24.5, 41.5, 1.4, DUNGEON, 19.5, 4.5, "글루디오 던전"),
+                // 고레벨 사냥터로 가는 길: 동쪽 숲 너머 용의 계곡
+                Portal(41.5, 3.5, 1.3, DRAGON_VALLEY, 5.5, 38.5, "용의 계곡")
             ),
             npcs = emptyList(),
             spawns = listOf(
@@ -244,6 +273,128 @@ object Zones {
         }
         fillRect(zone, 21, 2, 26, 4, Terrain.PATH)
         fillRect(zone, 22, h - 4, 26, h - 3, Terrain.DIRT)
+        // 용의 계곡 포탈 앞은 비워 둡니다.
+        fillRect(zone, 39, 2, 44, 6, Terrain.PATH)
+        return zone
+    }
+
+    /** 용의 계곡: 드레이크와 와이번이 사는 고레벨 사냥터. */
+    private fun buildValley(): Zone {
+        val w = 48
+        val h = 44
+        val zone = Zone(
+            id = DRAGON_VALLEY,
+            name = "용의 계곡",
+            subtitle = "드레이크 · 와이번 · 마룡",
+            width = w,
+            height = h,
+            tiles = blank(w, h, Terrain.DIRT),
+            portals = listOf(
+                Portal(5.5, 40.0, 1.3, FIELD, 41.5, 5.0, "말하는 섬 필드"),
+                Portal(42.0, 4.0, 1.4, OMAN_TOWER, 18.0, 38.5, "오만의 탑")
+            ),
+            npcs = emptyList(),
+            spawns = listOf(
+                Spawn(MonsterKind.DRAKE, 14.5, 12.5),
+                Spawn(MonsterKind.DRAKE, 32.5, 14.5),
+                Spawn(MonsterKind.DRAKE, 22.5, 22.5),
+                Spawn(MonsterKind.DRAKE, 11.5, 31.5),
+                Spawn(MonsterKind.DRAKE, 36.5, 30.5),
+                Spawn(MonsterKind.DRAKE, 28.5, 36.5),
+                Spawn(MonsterKind.GHOUL, 18.5, 17.5),
+                Spawn(MonsterKind.GHOUL, 30.5, 25.5),
+                Spawn(MonsterKind.WYVERN, 24.5, 8.5)
+            )
+        )
+        // 바깥은 험한 돌산
+        fillRect(zone, 0, 0, w - 1, 1, Terrain.ROCK)
+        fillRect(zone, 0, h - 2, w - 1, h - 1, Terrain.ROCK)
+        fillRect(zone, 0, 0, 1, h - 1, Terrain.ROCK)
+        fillRect(zone, w - 2, 0, w - 1, h - 1, Terrain.ROCK)
+        // 산속 흙길
+        fillRect(zone, 4, 6, 7, 41, Terrain.SAND)
+        for (y in 7..40) {
+            zone.setTerrain(22, y, Terrain.SAND)
+            zone.setTerrain(23, y, Terrain.SAND)
+            zone.setTerrain(24, y, Terrain.SAND)
+        }
+        fillRect(zone, 6, 6, 42, 9, Terrain.SAND)
+        fillRect(zone, 6, 38, 44, 41, Terrain.SAND)
+        // 용암 못
+        for (y in 12..32) for (x in 13..35) {
+            val dx = (x - 24) / 9.0
+            val dy = (y - 22) / 8.0
+            if (dx * dx + dy * dy < 1.0) zone.setTerrain(x, y, Terrain.WATER)
+        }
+        // 바위 지대·마른나무
+        for (y in 4 until h - 4) for (x in 4 until w - 4) {
+            if (zone.terrain(x, y) != Terrain.DIRT) continue
+            val roll = hash(x, y, 71)
+            if (roll < 0.070) zone.setTerrain(x, y, Terrain.ROCK)
+            else if (roll < 0.095) zone.setTerrain(x, y, Terrain.TREE)
+            else if (roll < 0.20) zone.setTerrain(x, y, Terrain.SAND)
+        }
+        // 몬스터 자리와 포탈 앞은 비워 둡니다.
+        for (spawn in zone.spawns) {
+            fillRect(zone, spawn.x.toInt() - 1, spawn.y.toInt() - 1, spawn.x.toInt() + 1, spawn.y.toInt() + 1, Terrain.DIRT)
+        }
+        for (portal in zone.portals) {
+            fillRect(zone, portal.x.toInt() - 2, portal.y.toInt() - 2, portal.x.toInt() + 2, portal.y.toInt() + 2, Terrain.SAND)
+        }
+        return zone
+    }
+
+    /** 오만의 탑: 층마다 방이 이어진 고레벨 던전. */
+    private fun buildTower(): Zone {
+        val w = 36
+        val h = 44
+        val zone = Zone(
+            id = OMAN_TOWER,
+            name = "오만의 탑",
+            subtitle = "오만의 기사 · 구울 · 데스나이트",
+            width = w,
+            height = h,
+            tiles = blank(w, h, Terrain.WALL),
+            portals = listOf(
+                Portal(18.0, 4.0, 1.3, DRAGON_VALLEY, 42.0, 6.0, "용의 계곡")
+            ),
+            npcs = emptyList(),
+            spawns = listOf(
+                Spawn(MonsterKind.OMAN_KNIGHT, 9.5, 12.5),
+                Spawn(MonsterKind.OMAN_KNIGHT, 26.5, 12.5),
+                Spawn(MonsterKind.OMAN_KNIGHT, 9.5, 22.5),
+                Spawn(MonsterKind.OMAN_KNIGHT, 26.5, 22.5),
+                Spawn(MonsterKind.OMAN_KNIGHT, 18.5, 27.5),
+                Spawn(MonsterKind.OMAN_KNIGHT, 18.5, 17.5),
+                Spawn(MonsterKind.GHOUL, 8.5, 24.5),
+                Spawn(MonsterKind.GHOUL, 27.5, 24.5),
+                Spawn(MonsterKind.DEATH_KNIGHT, 18.5, 38.5)
+            ),
+            dark = true
+        )
+        val rooms = listOf(
+            intArrayOf(12, 2, 24, 9),
+            intArrayOf(5, 11, 14, 18),
+            intArrayOf(22, 11, 31, 18),
+            intArrayOf(5, 21, 14, 28),
+            intArrayOf(22, 21, 31, 28),
+            intArrayOf(10, 31, 26, 41)
+        )
+        for (r in rooms) fillRect(zone, r[0], r[1], r[2], r[3], Terrain.DARK_STONE)
+        fun corridor(x0: Int, y0: Int, x1: Int, y1: Int) {
+            for (x in minOf(x0, x1)..maxOf(x0, x1)) zone.setTerrain(x, y0, Terrain.DARK_STONE)
+            for (y in minOf(y0, y1)..maxOf(y0, y1)) zone.setTerrain(x1, y, Terrain.DARK_STONE)
+        }
+        corridor(18, 9, 18, 12)
+        corridor(18, 15, 18, 23)
+        corridor(18, 14, 5, 14)
+        corridor(18, 14, 31, 14)
+        corridor(9, 18, 9, 22)
+        corridor(26, 18, 26, 22)
+        corridor(18, 24, 18, 31)
+        corridor(14, 24, 10, 24)
+        corridor(24, 24, 26, 24)
+        fillRect(zone, 12, 2, 24, 4, Terrain.DARK_STONE)
         return zone
     }
 

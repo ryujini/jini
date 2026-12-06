@@ -23,6 +23,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import com.jinisoft.jini.jolraman.engine.DollKind
 import com.jinisoft.jini.jolraman.engine.Drops
 import com.jinisoft.jini.jolraman.engine.EffectKind
 import com.jinisoft.jini.jolraman.engine.EnhanceLook
@@ -34,6 +35,7 @@ import com.jinisoft.jini.jolraman.engine.Items
 import com.jinisoft.jini.jolraman.engine.Job
 import com.jinisoft.jini.jolraman.engine.MonsterKind
 import com.jinisoft.jini.jolraman.engine.MonsterMode
+import com.jinisoft.jini.jolraman.engine.Polymorph
 import com.jinisoft.jini.jolraman.engine.Shake
 import com.jinisoft.jini.jolraman.engine.Terrain
 import com.jinisoft.jini.jolraman.engine.Zone
@@ -92,7 +94,7 @@ private fun DrawScope.drawWorld(state: GameState, textMeasurer: TextMeasurer, as
     drawRect(if (zone.dark) Color(0xFF07070A) else Color(0xFF1B2A1A))
 
     // ── 바닥: 고해상도 지도 그림(시안 2·3번 마을/필드/던전)
-    val mapImage = assets.get(AssetMap.map(zone.id))
+    val mapImage = AssetMap.map(zone.id)?.let { assets.get(it) }
     if (mapImage != null) {
         val left = sx(0.0)
         val top = sy(0.0)
@@ -241,12 +243,47 @@ private fun DrawScope.drawWorld(state: GameState, textMeasurer: TextMeasurer, as
         })
     }
 
+    // ── 마법인형: 플레이어 뒤를 따라다니는 미니 스프라이트
+    val doll = state.doll
+    if (doll != null && !state.dead) {
+        sprites.add(Sprite(state.dollY) {
+            val x = sx(state.dollX)
+            val y = sy(state.dollY)
+            val size = tile * (if (doll == DollKind.DEATH_KNIGHT) 1.0f else 0.72f)
+            val bob = sin((timeMs / 480.0) + 1.3).toFloat() * tile * 0.03f
+            // 인형을 감싸는 보랏빛/푸른 기운
+            drawOval(
+                Brush.radialGradient(
+                    listOf(Color(0x668FE8FF), Color.Transparent),
+                    center = Offset(x, y),
+                    radius = size * 0.9f
+                ),
+                topLeft = Offset(x - size * 0.9f, y - size * 0.3f),
+                size = Size(size * 1.8f, size * 0.6f)
+            )
+            drawOval(Color(0x55000000), Offset(x - size * 0.3f, y - tile * 0.04f), Size(size * 0.6f, tile * 0.10f))
+            val shown = drawAsset(
+                image = assets.get(AssetMap.mob(doll.monster)),
+                cx = x,
+                groundY = y - bob,
+                height = size * 1.25f,
+                flipX = state.facingX < -0.05,
+                alpha = 0.95f
+            )
+            if (!shown) {
+                drawMonster(doll.monster, x, y - bob, size, (timeMs / 320.0).toFloat(), false, false, timeMs)
+            }
+            drawTextLabel(textMeasurer, doll.korean, x, y - size * 1.45f, tile * 0.11f, Color(0xFF9FE0FF), center = true, bold = true)
+        })
+    }
+
     val player = state.player
     sprites.add(Sprite(state.py) {
         val x = sx(state.px)
         val y = sy(state.py)
         val job = player.job
         val height = tile * 1.95f
+        val poly = state.activePoly()
         val interval = job.attackIntervalMs.toFloat()
         val attack = (1f - state.attackCooldownMs / interval).coerceIn(0f, 1f)
         val swingActive = state.attackCooldownMs > interval * 0.55f
@@ -258,7 +295,10 @@ private fun DrawScope.drawWorld(state: GameState, textMeasurer: TextMeasurer, as
             drawAsset(assets.get(AssetMap.hero(job)), x, y, height * 0.7f, flipX = false, alpha = 0.5f, tint = Color(0x88FF8A7A))
             drawTextLabel(textMeasurer, "쓰러짐", x, y - tile * 0.5f, tile * 0.18f, Color(0xFFFF9A8A), center = true, bold = true)
         } else {
-            if (state.hasteActive()) {
+            if (poly != null) {
+                // 변신: 몬스터 몸에서 뿜어지는 황금·홍색 오라
+                drawPolyAura(x, y, tile, timeMs, Polymorph.auraArgb(poly))
+            } else if (state.hasteActive()) {
                 for (i in 1..3) {
                     val trailX = x - state.facingX.toFloat() * tile * 0.24f * i
                     drawAsset(assets.get(AssetMap.hero(job)), trailX, y - bob, height, flipX = facingLeft, alpha = 0.18f)
@@ -280,8 +320,8 @@ private fun DrawScope.drawWorld(state: GameState, textMeasurer: TextMeasurer, as
                 tier = (enhanceTier / 3).coerceIn(0, 4)
             )
             drawOval(Color(0x66000000), Offset(x - tile * 0.34f, y - tile * 0.07f), Size(tile * 0.68f, tile * 0.16f))
-            // 강화 날개(+5 은빛 / +7 금빛 / +9 불꽃)
-            AssetMap.wings(enhanceTier)?.let { path ->
+            // 강화 날개(+5 은빛 / +7 금빛 / +9 불꽃) — 변신 중에는 날개 대신 오라가 납니다.
+            if (poly == null) AssetMap.wings(enhanceTier)?.let { path ->
                 val wingImage = assets.get(path)
                 val pulse = 1f + sin(timeMs / 420.0).toFloat() * 0.02f
                 drawAsset(
@@ -294,22 +334,35 @@ private fun DrawScope.drawWorld(state: GameState, textMeasurer: TextMeasurer, as
                 )
             }
             val lunge = if (swingActive) state.facingX.toFloat() * tile * 0.08f else 0f
-            val heroImage = assets.get(AssetMap.hero(job))
+            val heroImage = if (poly != null) assets.get(AssetMap.mob(poly)) else assets.get(AssetMap.hero(job))
             val drawn = drawAsset(
                 image = heroImage,
                 cx = x + lunge,
                 groundY = y - bob,
-                height = height,
+                height = if (poly != null) height * 0.86f else height,
                 flipX = facingLeft,
                 tint = if (state.hitFlashMs > 0) Color(0xBBFFFFFF) else null
             )
             if (!drawn) {
-                drawStickman(
-                    job = job, cx = x + lunge, groundY = y - bob, height = tile * 1.34f,
-                    phase = phase, moving = state.moving, attack = if (swingActive) attack else 0f,
-                    hitFlash = state.hitFlashMs > 0, facingLeft = facingLeft,
-                    weaponLevel = state.weaponEnchantLevel(), armorLevel = state.armorEnchantLevel(), timeMs = timeMs
-                )
+                if (poly != null) {
+                    drawMonster(
+                        kind = poly,
+                        cx = x + lunge,
+                        groundY = y - bob,
+                        size = tile * 1.35f,
+                        phase = (timeMs / 240.0).toFloat(),
+                        hitFlash = state.hitFlashMs > 0,
+                        attacking = swingActive,
+                        timeMs = timeMs
+                    )
+                } else {
+                    drawStickman(
+                        job = job, cx = x + lunge, groundY = y - bob, height = tile * 1.34f,
+                        phase = phase, moving = state.moving, attack = if (swingActive) attack else 0f,
+                        hitFlash = state.hitFlashMs > 0, facingLeft = facingLeft,
+                        weaponLevel = state.weaponEnchantLevel(), armorLevel = state.armorEnchantLevel(), timeMs = timeMs
+                    )
+                }
             }
             if (swingActive) {
                 val look = EnhanceLook.weapon(state.weaponEnchantLevel())
@@ -400,7 +453,7 @@ private fun DrawScope.drawWorld(state: GameState, textMeasurer: TextMeasurer, as
             EffectKind.LEVEL -> Color(0xFFFFD75E) to 0.24f
             EffectKind.SKILL -> Color(0xFFFFB066) to 0.20f
             EffectKind.SPARK, EffectKind.SHIELD, EffectKind.AOE, EffectKind.HEAL_CIRCLE,
-            EffectKind.ICE, EffectKind.LIGHTNING, EffectKind.CRESCENT, EffectKind.ICE_LANCE -> Color.Transparent to 0.1f
+            EffectKind.ICE, EffectKind.LIGHTNING, EffectKind.CRESCENT, EffectKind.ICE_LANCE, EffectKind.SUMMON -> Color.Transparent to 0.1f
         }
         val text = effect.text
         if (text.isNotEmpty()) {
@@ -463,6 +516,39 @@ private fun DrawScope.drawCrescent(x: Float, y: Float, radius: Float, progress: 
         edge = Color(0xFFFFE0A0).copy(alpha = fade)
     )
     drawCircle(Color(0x88FFB066).copy(alpha = fade * 0.5f), radius * 0.25f * grow, Offset(x, y))
+}
+
+/** 변신 중인 캐릭터를 감싸는 오라(황금·홍색)와 떠오르는 입자. */
+private fun DrawScope.drawPolyAura(x: Float, y: Float, tile: Float, timeMs: Long, argb: Long) {
+    val base = Color(argb)
+    val pulse = sin(timeMs / 260.0).toFloat() * 0.5f + 0.5f
+    drawOval(
+        Brush.radialGradient(
+            listOf(base.copy(alpha = 0.42f * (0.6f + pulse * 0.4f)), Color.Transparent),
+            center = Offset(x, y - tile * 0.25f),
+            radius = tile * 1.2f
+        ),
+        topLeft = Offset(x - tile * 1.2f, y - tile * 1.2f),
+        size = Size(tile * 2.4f, tile * 1.5f)
+    )
+    drawOval(
+        base.copy(alpha = 0.65f),
+        topLeft = Offset(x - tile * 0.62f, y - tile * 0.24f),
+        size = Size(tile * 1.24f, tile * 0.48f),
+        style = Stroke(tile * 0.035f)
+    )
+    // 위로 솟는 불티
+    for (i in 0 until 7) {
+        val t = (((timeMs / 900.0) + i * 0.17) % 1.0).toFloat()
+        drawCircle(
+            base.copy(alpha = (1f - t) * 0.8f),
+            tile * (0.022f + 0.015f * (i % 3)),
+            Offset(
+                x + sin(i * 2.1 + timeMs / 500.0).toFloat() * tile * 0.45f,
+                y - tile * (0.2f + t * 1.9f)
+            )
+        )
+    }
 }
 
 /** 아이스 스피어: 푸른 얼음 창이 박히는 모양. */

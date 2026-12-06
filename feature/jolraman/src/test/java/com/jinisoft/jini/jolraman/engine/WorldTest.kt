@@ -9,11 +9,13 @@ import org.junit.Test
 class WorldTest {
 
     @Test
-    fun `all three zones exist with the expected names`() {
+    fun `all five zones exist with the expected names`() {
         assertEquals("말하는 섬 마을", Zones.of(Zones.VILLAGE).name)
         assertEquals("말하는 섬 필드", Zones.of(Zones.FIELD).name)
         assertEquals("글루디오 던전", Zones.of(Zones.DUNGEON).name)
-        assertEquals(3, Zones.all().size)
+        assertEquals("용의 계곡", Zones.of(Zones.DRAGON_VALLEY).name)
+        assertEquals("오만의 탑", Zones.of(Zones.OMAN_TOWER).name)
+        assertEquals(5, Zones.all().size)
     }
 
     @Test

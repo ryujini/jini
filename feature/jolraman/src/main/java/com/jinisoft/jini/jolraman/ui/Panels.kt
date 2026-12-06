@@ -56,9 +56,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.jinisoft.jini.jolraman.engine.CombatPower
+import com.jinisoft.jini.jolraman.engine.Carry
 import com.jinisoft.jini.jolraman.engine.EnhanceLook
 import com.jinisoft.jini.jolraman.engine.EnhanceTier
 import com.jinisoft.jini.jolraman.engine.Enhancement
+import com.jinisoft.jini.jolraman.engine.EquipSlot
 import com.jinisoft.jini.jolraman.engine.GameCommand
 import com.jinisoft.jini.jolraman.engine.GameState
 import com.jinisoft.jini.jolraman.engine.ItemCatalog
@@ -66,13 +68,18 @@ import com.jinisoft.jini.jolraman.engine.ItemCategory
 import com.jinisoft.jini.jolraman.engine.ItemStack
 import com.jinisoft.jini.jolraman.engine.Items
 import com.jinisoft.jini.jolraman.engine.Job
+import com.jinisoft.jini.jolraman.engine.LoadLevel
+import com.jinisoft.jini.jolraman.engine.PlayerState
+import com.jinisoft.jini.jolraman.engine.Polymorph
 import com.jinisoft.jini.jolraman.engine.Quests
 import com.jinisoft.jini.jolraman.engine.Shop
+import com.jinisoft.jini.jolraman.engine.SkillKind
+import com.jinisoft.jini.jolraman.engine.Skills
 import com.jinisoft.jini.jolraman.engine.StatKind
 import com.jinisoft.jini.jolraman.engine.Zones
 import kotlinx.coroutines.delay
 
-enum class GamePanel { INVENTORY, SHOP, ENHANCE, STATS, WAREHOUSE, HELP, QUEST, TELEPORT }
+enum class GamePanel { INVENTORY, SHOP, ENHANCE, STATS, SKILLS, WAREHOUSE, HELP, QUEST, TELEPORT }
 
 @Composable
 fun PanelOverlay(
@@ -106,6 +113,7 @@ fun PanelOverlay(
                     GamePanel.SHOP -> "잡화상인 세리나"
                     GamePanel.ENHANCE -> "대장장이 로한 · 강화"
                     GamePanel.STATS -> "상태창"
+                    GamePanel.SKILLS -> "마법서 · 스킬"
                     GamePanel.WAREHOUSE -> "창고지기 도로시"
                     GamePanel.HELP -> "안내 · 설정"
                     GamePanel.QUEST -> "메인 퀘스트"
@@ -118,6 +126,7 @@ fun PanelOverlay(
                     GamePanel.SHOP -> ShopPanel(state, onCommand, onOpenPanel)
                     GamePanel.ENHANCE -> EnhancePanel(state, onCommand, onOpenPanel)
                     GamePanel.STATS -> StatsPanel(state, onCommand)
+                    GamePanel.SKILLS -> SkillsPanel(state, onCommand)
                     GamePanel.WAREHOUSE -> WarehousePanel(state, onCommand)
                     GamePanel.HELP -> HelpPanel(soundOn, hapticsOn, onToggleSound, onToggleHaptic)
                     GamePanel.QUEST -> QuestPanel(state, onCommand)
@@ -182,17 +191,7 @@ private fun ItemRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            val detail = when {
-                stack.def.category == ItemCategory.WEAPON ->
-                    "공격 ${stack.def.atkMin + stack.enhance}~${stack.def.atkMax + stack.enhance}" +
-                            if (stack.def.magic > 0) " · 마법 ${stack.def.magic + stack.enhance}" else ""
-                stack.def.category == ItemCategory.ARMOR || stack.def.category == ItemCategory.HELMET ||
-                        stack.def.category == ItemCategory.SHIELD || stack.def.category == ItemCategory.CLOAK ->
-                    "방어 ${stack.def.ac + stack.enhance}"
-                stack.def.heal > 0 -> "HP +${stack.def.heal}"
-                stack.def.hasteMs > 0 -> "이동·공격 속도 +"
-                else -> stack.def.category.name.lowercase()
-            }
+            val detail = itemDetail(stack)
             Text(detail, color = HudColors.Muted, fontSize = 10.sp)
         }
         actions()
@@ -217,8 +216,11 @@ private fun InventoryPanel(
     val filtered = all.filter {
         when (tab) {
             0 -> it.def.equippable
-            1 -> it.def.category == ItemCategory.POTION || it.def.category == ItemCategory.SCROLL
-            else -> !it.def.equippable && it.def.category != ItemCategory.POTION && it.def.category != ItemCategory.SCROLL
+            1 -> it.def.category == ItemCategory.POTION || it.def.category == ItemCategory.SCROLL ||
+                    it.def.category == ItemCategory.ARROW || it.def.category == ItemCategory.DOLL
+            else -> !it.def.equippable && it.def.category != ItemCategory.POTION &&
+                    it.def.category != ItemCategory.SCROLL && it.def.category != ItemCategory.ARROW &&
+                    it.def.category != ItemCategory.DOLL
         }
     }.let { list ->
         if (sorted) list.sortedWith(compareBy({ it.def.category.ordinal }, { it.def.name })) else list
@@ -227,7 +229,7 @@ private fun InventoryPanel(
 
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // ── 왼쪽: 장착 캐릭터 + 장비 슬롯
-        Column(Modifier.width(212.dp).fillMaxHeight()) {
+        Column(Modifier.width(212.dp).fillMaxHeight().verticalScroll(rememberScrollState())) {
             EquipmentPreview(state, assets)
             Spacer(Modifier.height(5.dp))
             EquipmentSlots(state, onCommand)
@@ -288,6 +290,10 @@ private fun InventoryPanel(
                         }
                         if (selected.def.equippable) {
                             GameButton("장착", { onCommand(GameCommand.Equip(selected.uid)) }, filled = true)
+                            Spacer(Modifier.width(4.dp))
+                        }
+                        if (ItemCatalog.usable(selected.def)) {
+                            GameButton("사용", { onCommand(GameCommand.UseItem(selected.uid)) }, accent = Color(0xFF9BE08A), filled = true)
                             Spacer(Modifier.width(4.dp))
                         }
                         if (Enhancement.canEnhance(selected)) {
@@ -372,6 +378,45 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawItemShape(stack
             drawPath(shield, Color(0xFF6E7C90))
             drawPath(shield, tint, style = Stroke(r * 0.10f))
         }
+        ItemCategory.GLOVES, ItemCategory.BOOTS, ItemCategory.TSHIRT -> {
+            drawRoundRect(Color(0xFF7A6A58), Offset(cx - r * 0.42f, cy - r * 0.42f), Size(r * 0.84f, r * 0.84f), androidx.compose.ui.geometry.CornerRadius(r * 0.18f))
+            drawRoundRect(tint, Offset(cx - r * 0.42f, cy - r * 0.42f), Size(r * 0.84f, r * 0.84f), androidx.compose.ui.geometry.CornerRadius(r * 0.18f), style = Stroke(r * 0.10f))
+            drawLine(Color(0x88FFFFFF), Offset(cx - r * 0.2f, cy + r * 0.1f), Offset(cx + r * 0.2f, cy + r * 0.1f), r * 0.06f)
+        }
+        ItemCategory.NECKLACE, ItemCategory.EARRING -> {
+            drawCircle(tint.copy(alpha = 0.9f), r * 0.22f, Offset(cx, cy + r * 0.22f))
+            drawArc(
+                color = Color(0xFFB8B8C4),
+                startAngle = 200f, sweepAngle = 140f, useCenter = false,
+                topLeft = Offset(cx - r * 0.42f, cy - r * 0.52f),
+                size = Size(r * 0.84f, r * 0.84f),
+                style = Stroke(r * 0.07f)
+            )
+            drawCircle(Color(0xCCFFFFFF), r * 0.06f, Offset(cx - r * 0.10f, cy + r * 0.14f))
+        }
+        ItemCategory.RING -> {
+            drawCircle(tint, r * 0.30f, Offset(cx, cy + r * 0.10f), style = Stroke(r * 0.11f))
+            drawCircle(Color(0xFFE8C97A), r * 0.08f, Offset(cx, cy - r * 0.28f))
+        }
+        ItemCategory.BELT -> {
+            drawRoundRect(Color(0xFF5A4632), Offset(cx - r * 0.55f, cy - r * 0.12f), Size(r * 1.1f, r * 0.26f), androidx.compose.ui.geometry.CornerRadius(r * 0.06f))
+            drawRect(tint, Offset(cx - r * 0.16f, cy - r * 0.18f), Size(r * 0.32f, r * 0.38f))
+        }
+        ItemCategory.ARROW -> {
+            drawLine(Color(0xFF8A6440), Offset(cx - r * 0.4f, cy + r * 0.4f), Offset(cx + r * 0.35f, cy - r * 0.35f), r * 0.09f, StrokeCap.Round)
+            val tip = Path().apply {
+                moveTo(cx + r * 0.5f, cy - r * 0.5f)
+                lineTo(cx + r * 0.1f, cy - r * 0.32f)
+                lineTo(cx + r * 0.32f, cy - r * 0.1f)
+                close()
+            }
+            drawPath(tip, tint)
+        }
+        ItemCategory.DOLL -> {
+            drawCircle(Color(0xFF9FE0FF).copy(alpha = 0.35f), r * 0.55f, Offset(cx, cy))
+            drawCircle(tint, r * 0.26f, Offset(cx, cy - r * 0.22f))
+            drawRoundRect(tint.copy(alpha = 0.8f), Offset(cx - r * 0.2f, cy), Size(r * 0.4f, r * 0.42f), androidx.compose.ui.geometry.CornerRadius(r * 0.12f))
+        }
         ItemCategory.POTION -> {
             drawRoundRect(
                 if (def.heal > 0) Color(0xFFD23A32) else Color(0xFF4C8FE0),
@@ -423,49 +468,78 @@ private fun itemDetail(stack: ItemStack): String {
         def.category == ItemCategory.WEAPON ->
             "공격 ${def.atkMin + stack.enhance}~${def.atkMax + stack.enhance}" +
                     if (def.magic > 0) " · 마법 ${def.magic + stack.enhance}" else ""
-        def.category == ItemCategory.ARMOR || def.category == ItemCategory.HELMET ||
-                def.category == ItemCategory.SHIELD || def.category == ItemCategory.CLOAK -> "방어 ${def.ac + stack.enhance}"
+        def.ac > 0 -> "방어 ${def.ac + if (def.enhanceable) stack.enhance else 0}" +
+                (if (def.hpBonus > 0) " · HP +${def.hpBonus}" else "") +
+                (if (def.mpBonus > 0) " · MP +${def.mpBonus}" else "") +
+                (if (def.carryBonus > 0) " · 무게 +${def.carryBonus.toInt()}" else "")
+        def.atkMax > 0 -> "공격 ${def.atkMin + stack.enhance}~${def.atkMax + stack.enhance}"
+        def.hpBonus > 0 || def.mpBonus > 0 -> buildString {
+            if (def.hpBonus > 0) append("HP +${def.hpBonus}")
+            if (def.mpBonus > 0) {
+                if (isNotEmpty()) append(" · ")
+                append("MP +${def.mpBonus}")
+            }
+        }
         def.heal > 0 -> "HP +${def.heal}"
-        def.hasteMs > 0 -> "이동·공격 속도 + (${def.hasteMs / 1000}초)"
-        else -> def.category.name.lowercase()
+        def.satiety > 0 -> "포만감 +${def.satiety}"
+        def.secondHasteMs > 0 -> "2단 가속 (${def.secondHasteMs / 1000}초)"
+        def.hasteMs > 0 -> "1단 가속 (${def.hasteMs / 1000}초)"
+        def.spBonus > 0 -> "마법 피해 +${def.spBonus} · MP 회복 +${def.mpRegenBonus}"
+        def.polyKind != null -> "변신: ${Polymorph.label(def.polyKind)} (${def.polyMs / 1000}초)"
+        def.dollKind != null -> "소환: ${def.dollKind.korean}"
+        def.teaches != null -> "마법서: ${def.teaches.korean} 습득"
+        def.arrow -> "화살 · 무게 ${def.weight}"
+        else -> def.category.korean + " · 무게 ${def.weight}"
     }
 }
 
-/** 왼쪽 장비 슬롯(무기·갑옷·투구·방패·망토). 누르면 벗습니다. */
+/** 왼쪽 장비 슬롯 — 11부위(반지 2칸 포함 13칸). 누르면 벗깁니다. */
 @Composable
 private fun EquipmentSlots(state: GameState, onCommand: (GameCommand) -> Unit) {
-    val rows = listOf(
-        "무기" to state.equipment.weapon,
-        "갑옷" to state.equipment.armor,
-        "투구" to state.equipment.helmet,
-        "방패" to state.equipment.shield,
-        "망토" to state.equipment.cloak
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        for ((label, stack) in rows) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(6.dp))
-                    .background(if (stack != null) Color(0x2A3FA8FF) else Color(0x1AFFFFFF))
-                    .clickable(enabled = stack != null) {
-                        stack?.let { onCommand(GameCommand.Unequip(it.def.category)) }
+    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text("장비 11부위 (반지 2칸)", color = HudColors.Muted, fontSize = 9.sp)
+        for (row in EquipSlot.entries.chunked(3)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), modifier = Modifier.fillMaxWidth()) {
+                for (slot in row) {
+                    val stack = state.equipment.slot(slot)
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .height(34.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (stack != null) Color(0x2A3FA8FF) else Color(0x1AFFFFFF))
+                            .border(
+                                1.dp,
+                                if (stack != null) Color(0x556EC8FF) else Color(0x22FFFFFF),
+                                RoundedCornerShape(6.dp)
+                            )
+                            .clickable(enabled = stack != null) { onCommand(GameCommand.UnequipSlot(slot)) }
+                            .padding(horizontal = 3.dp, vertical = 2.dp),
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(slot.korean, color = HudColors.Muted, fontSize = 7.sp, maxLines = 1)
+                        Text(
+                            stack?.name ?: "—",
+                            color = if (stack == null) HudColors.Muted.copy(alpha = 0.5f) else HudColors.Text,
+                            fontSize = 8.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(label, color = HudColors.Muted, fontSize = 9.sp, modifier = Modifier.width(30.dp))
-                Text(
-                    stack?.name ?: "비어 있음",
-                    color = if (stack == null) HudColors.Muted.copy(alpha = 0.6f) else HudColors.Text,
-                    fontSize = 10.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                if (stack != null) Text("벗기", color = HudColors.Gold, fontSize = 8.sp)
+                }
+                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
             }
         }
+        Spacer(Modifier.height(2.dp))
+        Text(
+            "무게 ${Carry.percent(state.loadRatio())}% / ${state.maxWeight().toInt()} · 포만감 ${state.player.satiety}%",
+            color = when {
+                state.loadLevel() == LoadLevel.OVERLOADED -> Color(0xFFFF9A8A)
+                state.loadLevel() == LoadLevel.HEAVY -> Color(0xFFFFD75E)
+                else -> HudColors.Muted
+            },
+            fontSize = 8.sp
+        )
     }
 }
 
@@ -478,7 +552,7 @@ private fun EquipmentPreview(state: GameState, assets: GameAssets) {
     Box(
         Modifier
             .fillMaxWidth()
-            .height(190.dp)
+            .height(150.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(
                 Brush.verticalGradient(listOf(Color(0xFF151522), Color(0xFF0A0A10)))
@@ -703,6 +777,13 @@ private fun ShopPanel(state: GameState, onCommand: (GameCommand) -> Unit, onOpen
                                 if (def.atkMax > 0) append(" · 공격 ${def.atkMin}~${def.atkMax}")
                                 if (def.ac > 0) append(" · 방어 ${def.ac}")
                                 if (def.heal > 0) append(" · HP +${def.heal}")
+                                if (def.satiety > 0) append(" · 포만감 +${def.satiety}")
+                                if (def.secondHasteMs > 0) append(" · 2단 가속")
+                                if (def.polyKind != null) append(" · 변신")
+                                if (def.dollKind != null) append(" · 인형")
+                                if (def.teaches != null) append(" · 마법서")
+                                if (def.arrow) append(" · 화살")
+                                if (def.weight > 0) append(" · ${def.weight}kg")
                             }
                             Text(note, color = HudColors.Muted, fontSize = 9.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
@@ -910,6 +991,30 @@ private fun EnhanceRow(state: GameState, stack: ItemStack, onCommand: (GameComma
                 )
             }
         }
+        // 축복·저주 주문서: 축복은 +1~+3, 저주는 한 칸 내립니다.
+        val blessed = Enhancement.blessedScrollFor(stack)
+        val blessedCount = if (blessed != null) state.inventory.countOf(blessed) else 0
+        val cursedCount = state.inventory.countOf(Items.CURSED_SCROLL)
+        if ((blessed != null && blessedCount > 0) || (cursedCount > 0 && level > 0)) {
+            Spacer(Modifier.height(4.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (blessed != null && blessedCount > 0 && !maxed) {
+                    GameButton(
+                        label = "축복 ($blessedCount)",
+                        onClick = { onCommand(GameCommand.EnhanceWith(stack.uid, blessed)) },
+                        accent = Color(0xFFFFD75E),
+                        filled = true
+                    )
+                }
+                if (cursedCount > 0 && level > 0) {
+                    GameButton(
+                        label = "저주 ($cursedCount)",
+                        onClick = { onCommand(GameCommand.EnhanceWith(stack.uid, Items.CURSED_SCROLL)) },
+                        accent = Color(0xFFB48CFF)
+                    )
+                }
+            }
+        }
     }
 }
 
@@ -958,6 +1063,7 @@ private fun AnimatedArmorPreview(level: Int, modifier: Modifier = Modifier) {
 private fun StatsPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
     val player = state.player
     val ac = state.equipment.totalAc() + player.dex / 5 + player.level / 3
+    val load = state.loadLevel()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text(
             "${player.name} · ${player.job.korean} · Lv.${player.level}",
@@ -987,35 +1093,123 @@ private fun StatsPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
                     color = HudColors.Text, fontSize = 13.sp, modifier = Modifier.width(92.dp)
                 )
                 Text(
-                    when (stat) {
-                        StatKind.STR -> "${player.str}"
-                        StatKind.DEX -> "${player.dex}"
-                        StatKind.CON -> "${player.con}"
-                        StatKind.INT -> "${player.intel}"
-                    },
+                    "${statValue(player, stat)}",
                     color = HudColors.Gold, fontSize = 14.sp, fontWeight = FontWeight.Bold,
-                    modifier = Modifier.width(48.dp)
+                    modifier = Modifier.width(40.dp)
                 )
                 Text(
-                    when (stat) {
-                        StatKind.STR -> "공격력"
-                        StatKind.DEX -> "명중·회피"
-                        StatKind.CON -> "최대 HP"
-                        StatKind.INT -> "마법·최대 MP"
-                    },
+                    stat.effect,
                     color = HudColors.Muted, fontSize = 10.sp, modifier = Modifier.weight(1f)
                 )
                 GameButton("+", { onCommand(GameCommand.AllocateStat(stat)) }, enabled = player.statPoints > 0)
             }
         }
         Spacer(Modifier.height(10.dp))
+        SectionLabel("무게 · 포만감")
+        StatLine("소지 무게", "${state.carriedWeight().toInt()} / ${state.maxWeight().toInt()} kg (${Carry.percent(state.loadRatio())}%)")
+        StatLine(
+            "무게 상태",
+            when (load) {
+                LoadLevel.LIGHT -> "가벼움 — 자연 회복 정상"
+                LoadLevel.HEAVY -> "무거움 — 자연 회복 멈춤"
+                LoadLevel.OVERLOADED -> "과적 — 공격·스킬 불가"
+            }
+        )
+        StatLine("포만감", "${player.satiety}% " + if (player.satiety <= 0) "(배고픔 · 회복 멈춤)" else "")
         SectionLabel("전투 능력")
         StatLine("최대 HP", "${player.maxHp()}")
         StatLine("최대 MP", "${player.maxMp()}")
         StatLine("방어(AC)", "$ac")
+        StatLine("추가 공격력", "+${state.bonusAttack()} (반지·축복·인형)")
         StatLine("공격 거리", String.format("%.1f 칸", player.job.attackRange))
-        StatLine("공격 속도", "${player.job.attackIntervalMs} ms")
+        StatLine("공격 속도", "${(player.job.attackIntervalMs * state.attackIntervalScale()).toInt()} ms")
+        StatLine("이동 속도", String.format("%.2f 배", state.moveScale()))
         StatLine("명중률(기준)", "${(com.jinisoft.jini.jolraman.engine.Combat.hitChance(player.dex, player.level, 0) * 100).toInt()}%")
+        if (player.satiety <= 0 || load != LoadLevel.LIGHT) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                "고기·빵으로 포만감을 채우고, 짐을 줄이면 자연 회복이 돌아옵니다.",
+                color = Color(0xFFFFD75E), fontSize = 10.sp
+            )
+        }
+    }
+}
+
+private fun statValue(player: PlayerState, stat: StatKind): Int = when (stat) {
+    StatKind.STR -> player.str
+    StatKind.DEX -> player.dex
+    StatKind.CON -> player.con
+    StatKind.INT -> player.intel
+    StatKind.WIS -> player.wis
+    StatKind.CHA -> player.cha
+}
+
+/** 마법서로 배운 스킬까지 한 화면에서 쓰는 스킬 창. */
+@Composable
+private fun SkillsPanel(state: GameState, onCommand: (GameCommand) -> Unit) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text(
+            "검기·얼음·치유는 레벨로 열리고, 선버스트·이뮨 투 함·블레스 웨폰은 마법서를 읽어야 열립니다.",
+            color = HudColors.Muted, fontSize = 10.sp
+        )
+        Spacer(Modifier.height(6.dp))
+        for (kind in SkillKind.entries) {
+            val unlocked = Skills.unlocked(kind, state.player.level, state.learned)
+            val remaining = state.skillRemaining(kind)
+            val ready = unlocked && remaining <= 0L && state.player.mp >= kind.mpCost
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 3.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (unlocked) Color(0x1AFFFFFF) else Color(0x0DFFFFFF))
+                    .padding(horizontal = 9.dp, vertical = 7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        kind.korean,
+                        color = if (unlocked) HudColors.Text else HudColors.Muted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        buildString {
+                            append("MP ${kind.mpCost} · 재사용 ${kind.cooldownMs / 1000}초")
+                            when {
+                                !unlocked && kind.bookOnly -> append(" · 마법서 필요")
+                                !unlocked -> append(" · Lv.${kind.minLevel}")
+                                remaining > 0 -> append(" · 대기 ${(remaining + 999) / 1000}초")
+                                else -> append(" · 사용 가능")
+                            }
+                        },
+                        color = HudColors.Muted, fontSize = 9.sp
+                    )
+                }
+                Text(
+                    when {
+                        !unlocked -> "잠김"
+                        remaining > 0 -> "${(remaining + 999) / 1000}s"
+                        else -> "READY"
+                    },
+                    color = when {
+                        !unlocked -> HudColors.Muted
+                        remaining > 0 -> Color(0xFFFFB08A)
+                        else -> Color(0xFF9BE08A)
+                    },
+                    fontSize = 9.sp,
+                    modifier = Modifier.width(40.dp)
+                )
+                GameButton(
+                    "사용",
+                    { onCommand(GameCommand.CastSkill(kind)) },
+                    enabled = ready,
+                    filled = ready
+                )
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("마법서는 몬스터가 떨어뜨립니다. 가방에서 [사용]을 누르면 배워집니다.", color = HudColors.Muted, fontSize = 9.sp)
     }
 }
 
@@ -1094,7 +1288,15 @@ private fun HelpPanel(
             "아래 퀵슬롯: 빨간 물약 · 초록 물약 · 귀환 · 순간이동 · 파이어볼 · 힐.",
             "몬스터를 잡으면 아데나와 장비·주문서가 바닥에 떨어집니다. 가까이 가면 자동으로 빨려 오고, [줍기]로 한 번에 주울 수도 있습니다.",
             "떨어진 물건은 그 구역에 그대로 남습니다(죽거나 존을 옮겨도 사라지지 않음).",
-            "레벨이 오르면 스탯 포인트 3 을 받습니다. [상태]에서 나눠 주세요.",
+            "레벨이 오르면 스탯 포인트 3 을 받습니다. [상태]에서 STR·DEX·CON·INT·WIS·CHA 를 나눠 주세요.",
+            "무게가 50% 를 넘으면 회복이 멈추고, 82% 를 넘으면 공격·스킬을 쓸 수 없습니다.",
+            "포만감이 0 이 되면 회복이 멈춥니다. 고기·빵을 먹여 두세요.",
+            "초록 물약은 5분 1단 가속, 용기의 물약/엘븐 와퍼는 2단 가속입니다.",
+            "변신 주문서를 쓰면 몬스터 모습이 되고 공격이 빨라집니다(데스나이트가 가장 빠름).",
+            "마법인형을 소환하면 뒤를 따라다니며 아데나·경험치·공격력을 올려 줍니다.",
+            "요정은 활을 쏠 때 화살을 한 발씩 씁니다. 화살이 없으면 약하게 때립니다.",
+            "마법서(선버스트·이뮨 투 함·블레스 웨폰)를 읽으면 [마법서] 창에서 쓸 수 있습니다.",
+            "장비는 무기·갑옷·투구·방패·망토·장갑·부츠·티셔츠·목걸이·귀걸이·반지2·벨트까지 11부위입니다.",
             "마을 남쪽 길로 필드, 필드 남쪽 길로 글루디오 던전에 갑니다.",
             "대장장이에게 데이(무기)·젤(방어구) 주문서로 강화합니다.",
             "+6 까지는 안전, +7 부터는 실패하면 장비가 증발합니다. (리니지1 방식)",
