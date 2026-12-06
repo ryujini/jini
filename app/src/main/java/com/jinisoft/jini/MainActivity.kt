@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -58,6 +59,9 @@ import com.jinisoft.jini.core.ui.JiniPill
 import com.jinisoft.jini.core.ui.JiniSectionTitle
 import com.jinisoft.jini.core.ui.JiniTheme
 import com.jinisoft.jini.core.ui.JiniThemeSwitcher
+import com.jinisoft.jini.core.ui.LiquidGlassSurface
+import com.jinisoft.jini.core.ui.LiquidGlassTopBar
+import com.jinisoft.jini.core.ui.LiquidScreen
 import com.jinisoft.jini.core.ui.PillTone
 import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 
@@ -108,17 +112,18 @@ fun HomeScreen(
     val overall: OverallProgress = manager?.overall() ?: OverallProgress(0, 0, 0, false, 0f)
     val running = statuses.values.any { it.phase == ResourcePhase.DOWNLOADING || it.phase == ResourcePhase.VERIFYING }
 
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .verticalScroll(rememberScrollState())
-            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(9.dp)
-    ) {
-        Header(onOpenSettings)
+    // 2026-12-06 리퀴드 글래스: 단색 바탕 대신 메쉬 그라데이션 + 떠다니는 오브를 깔고,
+    // 그 위 카드·머리글을 반투명 유리로 그립니다(Layer 0 → 1 → 2).
+    LiquidScreen(dark = rememberJiniDarkTheme()) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .navigationBarsPadding()
+                .verticalScroll(rememberScrollState())
+                .padding(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(9.dp)
+        ) {
+            Header(onOpenSettings)
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -148,60 +153,61 @@ fun HomeScreen(
             )
         }
 
-        Spacer(Modifier.height(2.dp))
-        JiniSectionTitle(
-            text = "프로그램",
-            trailing = JiniFeatureCatalog.registry.summary(apiLevel)
-        )
+            Spacer(Modifier.height(2.dp))
+            JiniSectionTitle(
+                text = "프로그램",
+                trailing = JiniFeatureCatalog.registry.summary(apiLevel)
+            )
 
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            // 휴대폰은 2열, 가로가 600dp 넘는 태블릿·가로 화면은 4열.
-            val columns = if (maxWidth >= 600.dp) 4 else 2
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                registryFeatures.chunked(columns).forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        row.forEach { feature ->
-                            Box(Modifier.weight(1f)) {
-                                CompactFeatureTile(
-                                    feature = feature,
-                                    locked = apiLevel < feature.requiredApiLevel,
-                                    onClick = { onOpen(feature) }
-                                )
+            BoxWithConstraints(Modifier.fillMaxWidth()) {
+                // 휴대폰은 2열, 가로가 600dp 넘는 태블릿·가로 화면은 4열.
+                val columns = if (maxWidth >= 600.dp) 4 else 2
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    registryFeatures.chunked(columns).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            row.forEach { feature ->
+                                Box(Modifier.weight(1f)) {
+                                    CompactFeatureTile(
+                                        feature = feature,
+                                        locked = apiLevel < feature.requiredApiLevel,
+                                        onClick = { onOpen(feature) }
+                                    )
+                                }
                             }
-                        }
-                        repeat(columns - row.size) {
-                            Spacer(Modifier.weight(1f))
+                            repeat(columns - row.size) {
+                                Spacer(Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
-        }
 
-        Spacer(Modifier.height(2.dp))
-        JiniCard {
-            Column {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    JiniPill("v${BuildConfig.VERSION_NAME}", PillTone.Green)
-                    Spacer(Modifier.size(6.dp))
-                    JiniPill(overall.label(), PillTone.Muted)
+            Spacer(Modifier.height(2.dp))
+            JiniCard {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        JiniPill("v${BuildConfig.VERSION_NAME}", PillTone.Green)
+                        Spacer(Modifier.size(6.dp))
+                        JiniPill(overall.label(), PillTone.Muted)
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "오류가 나면 그 순간 기기에 기록이 남고, 설정 › 오류 로그에서 한 번에 복사해 보낼 수 있습니다.",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    "오류가 나면 그 순간 기기에 기록이 남고, 설정 › 오류 로그에서 한 번에 복사해 보낼 수 있습니다.",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
             }
-        }
 
-        // v1.0.14 (사용자 요구): 이번 버전에서 바뀐 항목을 확인하고, 실패 사유·개선사항을 남깁니다.
-        PatchInfoCard(
-            versionName = BuildConfig.VERSION_NAME,
-            onOpenErrorLog = onOpenErrorLog
-        )
+            // v1.0.14 (사용자 요구): 이번 버전에서 바뀐 항목을 확인하고, 실패 사유·개선사항을 남깁니다.
+            PatchInfoCard(
+                versionName = BuildConfig.VERSION_NAME,
+                onOpenErrorLog = onOpenErrorLog
+            )
+        }
     }
 }
 
@@ -219,21 +225,22 @@ private fun CompactFeatureTile(
     modifier: Modifier = Modifier
 ) {
     val (strong, _) = JiniFeaturePalette.colors(feature.iconKey)
-    Column(
+    // 2026-12-06: 홈 그리드의 프로그램 카드도 24dp 리퀴드 글래스 타일로.
+    LiquidGlassSurface(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(MaterialTheme.colorScheme.surface)
-            .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(16.dp))
-            .clickable(enabled = !locked) { onClick() }
-            .padding(horizontal = 11.dp, vertical = 9.dp)
             .semantics {
                 contentDescription = if (locked) {
                     "${feature.displayName}, 이 기기에서는 쓸 수 없습니다"
                 } else {
                     "${feature.displayName} 열기"
                 }
-            }
+            },
+        shape = RoundedCornerShape(24.dp),
+        elevation = 10.dp,
+        onClick = onClick,
+        enabled = !locked,
+        contentPadding = PaddingValues(horizontal = 11.dp, vertical = 9.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             JiniMedallion(feature.displayName, feature.iconKey, size = 32)
@@ -268,35 +275,37 @@ private fun CompactFeatureTile(
 
 @Composable
 private fun Header(onOpenSettings: () -> Unit) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = "지니",
-                fontSize = 30.sp,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onBackground
-            )
-            Text(
-                text = "여덟 가지 지니 프로그램, 한 곳에서",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+    // Layer 2: 화면 끝에 붙이지 않고 살짝 떠 있는 유리 알약 툴바.
+    LiquidGlassTopBar(
+        title = {
+            Column {
+                Text(
+                    text = "지니",
+                    fontSize = 27.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = "여덟 가지 지니 프로그램, 한 곳에서",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        },
+        actions = {
+            Box(
+                modifier = Modifier
+                    .size(42.dp)
+                    .clip(CircleShape)
+                    .clickable { onOpenSettings() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Settings,
+                    contentDescription = "설정",
+                    tint = MaterialTheme.colorScheme.onSurface
+                )
+            }
         }
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .clickable { onOpenSettings() },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Settings,
-                contentDescription = "설정",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
+    )
 }

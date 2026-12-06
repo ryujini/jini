@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  2026-12-06 리퀴드 글래스: 일영 한글자막 화면의 Layer 0 바탕.
+  단색 대신 은은한 메쉬 그라데이션과 흐릿한 색 오브를 겹쳐 그립니다.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:centerColor="#FFEDF5F1"
+                android:endColor="#FFF7F0F8"
+                android:startColor="#FFF8F4EF"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <item
+        android:width="440dp"
+        android:height="440dp"
+        android:gravity="top|end"
+        android:right="-140dp"
+        android:top="-160dp">
+        <shape android:shape="oval">
+            <gradient
+                android:gradientRadius="220dp"
+                android:startColor="#59A9C7F1"
+                android:endColor="#00A9C7F1"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <item
+        android:width="460dp"
+        android:height="460dp"
+        android:gravity="bottom|start"
+        android:bottom="-180dp"
+        android:left="-150dp">
+        <shape android:shape="oval">
+            <gradient
+                android:gradientRadius="230dp"
+                android:startColor="#4D93D8C3"
+                android:endColor="#0093D8C3"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <item
+        android:width="380dp"
+        android:height="380dp"
+        android:gravity="bottom|end"
+        android:bottom="-120dp"
+        android:right="-120dp">
+        <shape android:shape="oval">
+            <gradient
+                android:gradientRadius="200dp"
+                android:startColor="#3DF1CFAB"
+                android:endColor="#00F1CFAB"
+                android:type="radial" />
+        </shape>
+    </item>
+
+</layer-list>

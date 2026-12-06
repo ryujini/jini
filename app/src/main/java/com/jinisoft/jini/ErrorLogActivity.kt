@@ -49,6 +49,7 @@ import com.jinisoft.jini.core.crashlog.JiniCrashLogging
 import com.jinisoft.jini.core.ui.JiniCard
 import com.jinisoft.jini.core.ui.JiniPill
 import com.jinisoft.jini.core.ui.JiniTheme
+import com.jinisoft.jini.core.ui.LiquidScreen
 import com.jinisoft.jini.core.ui.PillTone
 
 /** 에러 로그: 남아 있는 기록을 보고, 한 번에 복사하거나 파일로 보냅니다. */
@@ -57,25 +58,29 @@ class ErrorLogActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
+            val dark = com.jinisoft.jini.core.ui.rememberJiniDarkTheme()
             JiniTheme {
+                // 2026-12-06 리퀴드 글래스: 오류 기록도 유리 카드 목록으로.
+                LiquidScreen(dark = dark) {
                 ErrorLogScreen(
-                    onBack = { finish() },
+                    onBack = { this@ErrorLogActivity.finish() },
                     load = { JiniCrashLogging.store()?.list() ?: emptyList() },
                     onCopy = {
-                        val ok = JiniErrorLogExport.copyAll(this)
-                        Toast.makeText(this, if (ok) "오류 로그를 복사했습니다" else "복사할 기록이 없습니다", Toast.LENGTH_SHORT).show()
+                        val ok = JiniErrorLogExport.copyAll(this@ErrorLogActivity)
+                        Toast.makeText(this@ErrorLogActivity, if (ok) "오류 로그를 복사했습니다" else "복사할 기록이 없습니다", Toast.LENGTH_SHORT).show()
                         ok
                     },
                     onShare = {
-                        val ok = JiniErrorLogExport.share(this)
-                        if (!ok) Toast.makeText(this, "공유할 기록이 없습니다", Toast.LENGTH_SHORT).show()
+                        val ok = JiniErrorLogExport.share(this@ErrorLogActivity)
+                        if (!ok) Toast.makeText(this@ErrorLogActivity, "공유할 기록이 없습니다", Toast.LENGTH_SHORT).show()
                         ok
                     },
                     onClear = {
                         val count = JiniErrorLogExport.clear()
-                        Toast.makeText(this, "기록 ${count}건을 지웠습니다", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this@ErrorLogActivity, "기록 ${count}건을 지웠습니다", Toast.LENGTH_SHORT).show()
                     }
                 )
+                }
             }
         }
     }
@@ -96,28 +101,36 @@ private fun ErrorLogScreen(
     Column(
         Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                Modifier.size(38.dp).clip(CircleShape).clickable { onBack() },
-                contentAlignment = Alignment.Center
+        Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)) {
+            com.jinisoft.jini.core.ui.LiquidGlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                backdropBlur = true,
+                elevation = 16.dp
             ) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "뒤로", tint = MaterialTheme.colorScheme.onBackground)
-            }
-            Spacer(Modifier.width(6.dp))
-            Column(Modifier.weight(1f)) {
-                Text("오류 로그", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
-                Text(
-                    "${entries.size}건 · 기기에만 저장됩니다",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier.size(38.dp).clip(CircleShape).clickable { onBack() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "뒤로", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text("오류 로그", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "${entries.size}건 · 기기에만 저장됩니다",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
             }
         }
 

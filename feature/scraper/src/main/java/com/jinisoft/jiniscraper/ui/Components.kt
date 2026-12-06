@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,15 +27,38 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.core.ui.LiquidGlassSurface
+import com.jinisoft.jini.core.ui.LocalLiquidBackdrop
 import com.jinisoft.jiniscraper.ui.theme.JiniColors
 
-/** 둥근 테두리 카드. */
+/** 둥근 테두리 카드. 2026-12-06부터 바탕 위에서는 리퀴드 글래스 카드로 그려집니다. */
 @Composable
 fun SectionCard(
     title: String? = null,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalLiquidBackdrop.current != null) {
+        LiquidGlassSurface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            backdropBlur = false,
+            contentPadding = PaddingValues(16.dp),
+        ) {
+            Column {
+                if (title != null) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = JiniColors.Mint,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                }
+                content()
+            }
+        }
+        return
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),
@@ -119,9 +143,37 @@ fun InfoChip(text: String, color: Color? = null, modifier: Modifier = Modifier) 
     }
 }
 
-/** 화면 맨 위 브랜드 줄. */
+/** 화면 맨 위 브랜드 줄. 2026-12-06부터 떠 있는 유리 알약 머리글로 그려집니다. */
 @Composable
 fun BrandHeader(title: String, subtitle: String, trailing: @Composable (() -> Unit)? = null) {
+    if (LocalLiquidBackdrop.current != null) {
+        LiquidGlassSurface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(28.dp),
+            backdropBlur = true,
+            elevation = 14.dp,
+            contentPadding = PaddingValues(start = 16.dp, end = 10.dp, top = 12.dp, bottom = 12.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = JiniColors.OnDark,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = JiniColors.Muted,
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                if (trailing != null) trailing()
+            }
+        }
+        return
+    }
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,

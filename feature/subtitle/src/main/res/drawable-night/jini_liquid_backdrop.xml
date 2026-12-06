@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 2026-12-06 리퀴드 글래스: 다크 모드 바탕(깊은 남흑 + 청록·남색·호박 오브). -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="315"
+                android:centerColor="#FF121A21"
+                android:endColor="#FF1B1520"
+                android:startColor="#FF0B0E13"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <item
+        android:width="440dp"
+        android:height="440dp"
+        android:gravity="top|end"
+        android:right="-140dp"
+        android:top="-160dp">
+        <shape android:shape="oval">
+            <gradient
+                android:gradientRadius="220dp"
+                android:startColor="#664A5FB4"
+                android:endColor="#004A5FB4"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <item
+        android:width="460dp"
+        android:height="460dp"
+        android:gravity="bottom|start"
+        android:bottom="-180dp"
+        android:left="-150dp">
+        <shape android:shape="oval">
+            <gradient
+                android:gradientRadius="230dp"
+                android:startColor="#662C8C74"
+                android:endColor="#002C8C74"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <item
+        android:width="380dp"
+        android:height="380dp"
+        android:gravity="bottom|end"
+        android:bottom="-120dp"
+        android:right="-120dp">
+        <shape android:shape="oval">
+            <gradient
+                android:gradientRadius="200dp"
+                android:startColor="#4D8E6236"
+                android:endColor="#008E6236"
+                android:type="radial" />
+        </shape>
+    </item>
+
+</layer-list>

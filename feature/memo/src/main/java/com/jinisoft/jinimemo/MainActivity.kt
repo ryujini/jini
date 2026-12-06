@@ -37,6 +37,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.jinisoft.jinimemo.data.Media
+import com.jinisoft.jini.core.ui.LiquidScreen
 import com.jinisoft.jinimemo.nearby.NearbyEngine
 import com.jinisoft.jinimemo.nearby.NearbyIds
 import com.jinisoft.jinimemo.nearby.NearbyPermissions
@@ -213,11 +214,9 @@ class MainActivity : ComponentActivity() {
                     if (showSettings) showSettings = false else viewModel.closePanel()
                 }
 
-                // Scaffold 가 투명해도 뒤에 테마 배경이 깔리도록 화면 전체를 Surface 로 감쌉니다.
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = background,
-                ) {
+                // 2026-12-06 리퀴드 글래스: 종이 단색 대신 메쉬 그라데이션 바탕을 깔고,
+                // 그 위 편집 화면·목록·툴바를 반투명 유리로 그립니다.
+                LiquidScreen(dark = state.theme == ThemeMode.DARK) {
                     Box(Modifier.fillMaxSize()) {
                         if (state.theme == ThemeMode.PAPER) {
                             PaperTexture(Modifier.fillMaxSize())

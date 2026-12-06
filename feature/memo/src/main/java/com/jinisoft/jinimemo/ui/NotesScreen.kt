@@ -11,12 +11,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -75,6 +77,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jinisoft.jini.core.ui.LiquidGlassSurface
 import com.jinisoft.jinimemo.data.BlockItem
 import com.jinisoft.jinimemo.data.InkPoint
 import com.jinisoft.jinimemo.data.InkStroke
@@ -154,7 +157,19 @@ fun NotesScreen(
     Scaffold(
         containerColor = Color.Transparent,
         topBar = {
+            // 2026-12-06 리퀴드 글래스: 화면 끝에 붙이지 않고 떠 있는 유리 알약 툴바.
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(start = 10.dp, end = 10.dp, top = 6.dp, bottom = 2.dp)
+            ) {
+            LiquidGlassSurface(
+                shape = RoundedCornerShape(28.dp),
+                elevation = 16.dp
+            ) {
             TopAppBar(
+                windowInsets = WindowInsets(0, 0, 0, 0),
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = Color.Transparent),
                 navigationIcon = {
                     IconButton(onClick = {
@@ -257,9 +272,19 @@ fun NotesScreen(
                     }
                 },
             )
+            }
+            }
         },
     ) { innerPadding ->
         Box(Modifier.fillMaxSize().padding(innerPadding)) {
+            // 편집 화면도 바탕 위에 뜬 한 장의 유리 판으로.
+            LiquidGlassSurface(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(28.dp),
+                backdropBlur = false
+            ) {
             NoteEditor(
                 state = state,
                 onTitleChange = onTitleChange,
@@ -284,6 +309,7 @@ fun NotesScreen(
                 onPickMedia = onPickMedia,
                 onRemoveAttachment = onRemoveAttachment,
             )
+            }
 
             if (state.panelOpen) {
                 // 목록 바깥(오른쪽 메모 영역)을 누르면 목록이 닫힙니다.
@@ -727,7 +753,7 @@ private fun NoteListPanel(
     val notes = state.visibleNotes
 
     Box(Modifier.fillMaxSize()) {
-        Card(
+        LiquidGlassSurface(
             modifier = Modifier
                 .align(Alignment.CenterStart)
                 .padding(start = 8.dp, top = 10.dp, bottom = 10.dp)
@@ -735,8 +761,7 @@ private fun NoteListPanel(
                 .widthIn(max = 340.dp)
                 .fillMaxWidth(0.9f),
             shape = RoundedCornerShape(topEnd = 26.dp, bottomEnd = 26.dp, topStart = 10.dp, bottomStart = 10.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 14.dp),
+            elevation = 20.dp
         ) {
             Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                 Row(

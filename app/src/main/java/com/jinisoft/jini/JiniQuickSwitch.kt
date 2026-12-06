@@ -11,6 +11,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Bundle
 import android.util.TypedValue
 import android.view.Gravity
@@ -19,6 +20,7 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.Window
+import android.view.WindowManager
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -140,12 +142,15 @@ object JiniQuickSwitch {
             setPadding(0, 0, 0, 0)
             minimumWidth = 0
             minimumHeight = 0
-            background = GradientDrawable().apply {
+            // 2026-12-06 리퀴드 글래스: 단색 원 대신 위쪽이 밝게 번지는 유리 원 + 스페큘러 테두리.
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(0xF23A8F78.toInt(), 0xE61F6F5C.toInt(), 0xE6144F42.toInt())
+            ).apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xE61F6F5C.toInt())
-                setStroke(dp(activity, 1), 0x66FFFFFF)
+                setStroke(dp(activity, 1), 0x8CFFFFFF.toInt())
             }
-            elevation = dp(activity, 6).toFloat()
+            elevation = dp(activity, 8).toFloat()
             alpha = IDLE_ALPHA
             isClickable = true
             isFocusable = true
@@ -297,8 +302,10 @@ object JiniQuickSwitch {
 
         val card = LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            background = rounded(surface, 22, line, activity)
-            setPadding(dp(activity, 16), dp(activity, 14), dp(activity, 16), dp(activity, 14))
+            // 유리 카드: 위는 밝게, 아래는 살짝 가라앉는 반투명 그라데이션 + 흰 테두리.
+            background = glassCard(dark, activity)
+            setPadding(dp(activity, 18), dp(activity, 16), dp(activity, 18), dp(activity, 16))
+            elevation = dp(activity, 18).toFloat()
         }
 
         val header = LinearLayout(activity).apply {
@@ -369,8 +376,17 @@ object JiniQuickSwitch {
         dialog.setContentView(card)
         dialog.window?.apply {
             setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            setDimAmount(0.42f)
+            setDimAmount(0.32f)
             setGravity(Gravity.CENTER)
+            // 안드로이드 12+ 에서는 뒤 화면을 실제로 흐려 유리 느낌을 냅니다(그 아래에서는 조용히 넘어감).
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                runCatching {
+                    val attrs = attributes
+                    attrs.flags = attrs.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND
+                    attrs.blurBehindRadius = dp(activity, 24)
+                    attributes = attrs
+                }
+            }
         }
         dialog.setOnShowListener {
             val metrics = activity.resources.displayMetrics
@@ -400,7 +416,7 @@ object JiniQuickSwitch {
         val cell = LinearLayout(activity).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            background = rounded(chip, 14, line, activity)
+            background = glassCell(chip, line, activity)
             setPadding(dp(activity, 9), dp(activity, 8), dp(activity, 9), dp(activity, 8))
             isClickable = true
             contentDescription = "${target.name} 열기"
@@ -487,4 +503,32 @@ object JiniQuickSwitch {
             setColor(color)
             setStroke(dp(context, 1), strokeColor)
         }
+
+    /** 전환 창의 유리 카드 배경(28dp 모서리·스페큘러 테두리). */
+    private fun glassCard(dark: Boolean, context: Context): GradientDrawable {
+        val top = if (dark) 0xF22A2A33.toInt() else 0xF2FFFFFF.toInt()
+        val bottom = if (dark) 0xE61A1A20.toInt() else 0xE6F3F6F8.toInt()
+        val rim = if (dark) 0x59FFFFFF.toInt() else 0xB3FFFFFF.toInt()
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(top, bottom)
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(context, 28).toFloat()
+            setStroke(dp(context, 1), rim)
+        }
+    }
+
+    /** 전환 창 안의 앱 칸(반투명 유리 조각). */
+    private fun glassCell(fill: Int, line: Int, context: Context): GradientDrawable {
+        // fill 은 테마의 연한 강조색 — 그 위에 흰색을 살짝 섞어 유리 조각처럼 보이게 합니다.
+        return GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf((fill and 0x00FFFFFF) or 0x66FFFFFF, (fill and 0x00FFFFFF) or 0x33FFFFFF)
+        ).apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(context, 16).toFloat()
+            setStroke(dp(context, 1), 0x4DFFFFFF)
+        }
+    }
 }

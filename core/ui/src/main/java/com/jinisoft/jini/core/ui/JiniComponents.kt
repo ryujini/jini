@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -96,12 +97,29 @@ fun JiniMedallion(
     }
 }
 
-/** 홈·설정 어디에나 쓰는 기본 카드. */
+/**
+ * 홈·설정 어디에나 쓰는 기본 카드.
+ *
+ * 2026-12-06: [LiquidScreen] 안에서는 자동으로 **리퀴드 글래스 카드**(24dp 모서리·흐린 바탕·
+ * 스페큘러 테두리·주변 그림자)로 그려집니다. 바탕이 없는 화면(대화상자 등)에서는 예전처럼
+ * 불투명 카드로 그려 읽기 좋게 유지합니다.
+ */
 @Composable
 fun JiniCard(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit
 ) {
+    if (LocalLiquidBackdrop.current != null) {
+        LiquidGlassSurface(
+            modifier = modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(LiquidGlass.CardRadius),
+            backdropBlur = false,
+            contentPadding = PaddingValues(16.dp)
+        ) {
+            content()
+        }
+        return
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import com.jini.meeting.ui.MetIcons
@@ -35,6 +37,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.core.ui.LiquidGlassSurface
 
 /**
  * 회의 자막판: 전체 화면 너비 **한 칸**에 화자 배지 + 받아쓴 원문을 넣습니다.
@@ -250,10 +253,16 @@ fun MeetingBottomBar(
     onClear: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 3.dp
+    // 2026-12-06 리퀴드 글래스: 바닥 조작부도 화면 끝에 붙이지 않고 뜬 유리 알약으로.
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(start = 14.dp, end = 14.dp, bottom = 10.dp)
+    ) {
+    LiquidGlassSurface(
+        shape = RoundedCornerShape(28.dp),
+        elevation = 18.dp
     ) {
         Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(
@@ -316,6 +325,7 @@ fun MeetingBottomBar(
             }
         }
     }
+    }
 }
 
 /**
@@ -331,11 +341,12 @@ fun LastMeetingCard(
     modifier: Modifier = Modifier
 ) {
     val player = rememberMeetingPlayer(finished.audio, finished.durationMs)
-    Card(
+    LiquidGlassSurface(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 14.dp, vertical = 8.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        shape = RoundedCornerShape(24.dp),
+        backdropBlur = false
     ) {
         Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {

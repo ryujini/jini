@@ -74,6 +74,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
@@ -108,6 +109,7 @@ import com.jinisoft.jiniscraper.net.OkHttpStaticSource
 import com.jinisoft.jiniscraper.scraper.ScrapePhase
 import com.jinisoft.jiniscraper.scraper.ScrapeState
 import com.jinisoft.jiniscraper.ui.theme.JiniColors
+import com.jinisoft.jini.core.ui.LiquidScreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -278,8 +280,11 @@ fun MainScreen(
         )
     }
 
+    // 2026-12-06 리퀴드 글래스: 스크랩 화면도 메쉬 그라데이션 바탕 위의 유리 카드로.
+    val backdropDark = JiniColors.Background.luminance() < 0.5f
+    LiquidScreen(dark = backdropDark) {
     Scaffold(
-        containerColor = JiniColors.Background,
+        containerColor = Color.Transparent,
         snackbarHost = { SnackbarHost(snackbar) },
     ) { padding ->
         LazyColumn(
@@ -695,6 +700,7 @@ fun MainScreen(
                 )
             }
         }
+    }
     }
 
     // v1.0.14: 받는 메일 주소가 없을 때 한 번만 물어보고, 설정에 저장한 뒤 메일 앱을 엽니다.

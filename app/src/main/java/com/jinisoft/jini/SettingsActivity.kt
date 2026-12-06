@@ -62,6 +62,8 @@ import com.jinisoft.jini.core.ui.JiniSectionTitle
 import com.jinisoft.jini.core.ui.JiniSettingRow
 import com.jinisoft.jini.core.ui.JiniTheme
 import com.jinisoft.jini.core.ui.JiniThemeSwitcher
+import com.jinisoft.jini.core.ui.LiquidGlassSurface
+import com.jinisoft.jini.core.ui.LiquidScreen
 import com.jinisoft.jini.core.ui.PillTone
 import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 import kotlinx.coroutines.launch
@@ -77,11 +79,14 @@ class SettingsActivity : ComponentActivity() {
                 JiniAppearance.applySystemBars(this, dark)
             }
             JiniTheme {
-                SettingsScreen(
-                    onBack = { finish() },
-                    onOpenErrorLog = { startActivity(Intent(this, ErrorLogActivity::class.java)) },
-                    context = this
-                )
+                // 2026-12-06 리퀴드 글래스: 설정 화면도 유리 카드 목록으로.
+                LiquidScreen(dark = dark) {
+                    SettingsScreen(
+                        onBack = { this@SettingsActivity.finish() },
+                        onOpenErrorLog = { startActivity(Intent(this@SettingsActivity, ErrorLogActivity::class.java)) },
+                        context = this@SettingsActivity
+                    )
+                }
             }
         }
     }
@@ -125,25 +130,34 @@ private fun SettingsScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .clickable { onBack() },
-                    contentAlignment = Alignment.Center
+            LiquidGlassSurface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(28.dp),
+                backdropBlur = true,
+                elevation = 16.dp
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Filled.ArrowBack, contentDescription = "뒤로", tint = MaterialTheme.colorScheme.onBackground)
+                    Box(
+                        Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .clickable { onBack() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Filled.ArrowBack, contentDescription = "뒤로", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text("설정", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
                 }
-                Spacer(Modifier.width(6.dp))
-                Text("설정", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onBackground)
             }
         }
 

@@ -51,6 +51,18 @@ object PatchNotes {
     /** 버전별 패치 항목. 새 버전을 낼 때 여기에 그 버전 항목을 더합니다. */
     val all: List<PatchNote> = listOf(
         PatchNote(
+            version = "1.0.15",
+            title = "리퀴드 글래스 UI 개편 (게임 제외)",
+            items = listOf(
+                PatchItem("glass-home", "홈 바탕이 은은한 메쉬 그라데이션으로 바뀌고, 프로그램 카드가 반투명 유리 타일이 되었습니다"),
+                PatchItem("glass-topbar", "홈·설정·메모·회의의 위 툴바가 화면 끝에 붙지 않고 떠 있는 유리 알약 모양이 되었습니다"),
+                PatchItem("glass-cards", "설정·오류 로그·메모 목록·지니스크랩·회의 카드가 반투명 유리 판으로 그려집니다"),
+                PatchItem("glass-motion", "카드·단추를 누르면 살짝 줄었다가 탱글하게 돌아오는 움직임이 붙었습니다"),
+                PatchItem("glass-legacy", "안드로이드 12 미만에서도 흐림 없이 반투명 유리로 보이고, 앱이 멈추지 않습니다"),
+                PatchItem("glass-preserve", "플로팅 전환 단추·지니스크랩 메일/최근검색어·지니브라우저 VPN/즐겨찾기/접속통계 기능은 그대로입니다")
+            )
+        ),
+        PatchNote(
             version = "1.0.14",
             title = "VPN 상태 표시·링크 메뉴·지니스크랩 메일·앱 아이콘",
             items = listOf(

@@ -65,6 +65,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jinisoft.jini.core.ui.LiquidGlassTopBar
+import com.jinisoft.jini.core.ui.LiquidScreen
+import com.jinisoft.jini.core.ui.rememberJiniDarkTheme
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -79,7 +82,10 @@ class MainActivity : ComponentActivity() {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         setContent {
             JiniMeetingTheme {
-                AppRoot(viewModel)
+                // 2026-12-06 리퀴드 글래스: 회의 화면도 메쉬 그라데이션 바탕 위의 유리 판으로.
+                LiquidScreen(dark = rememberJiniDarkTheme()) {
+                    AppRoot(viewModel)
+                }
             }
         }
     }
@@ -271,8 +277,10 @@ private fun MeetingScaffold(
 ) {
     val context = LocalContext.current
     Scaffold(
+        containerColor = Color.Transparent,
         topBar = {
-            TopAppBar(
+            // Layer 2: 화면 끝에 붙지 않고 떠 있는 유리 알약 툴바.
+            LiquidGlassTopBar(
                 title = {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
@@ -295,10 +303,7 @@ private fun MeetingScaffold(
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "환경설정")
                     }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                }
             )
         },
         bottomBar = {
@@ -315,7 +320,6 @@ private fun MeetingScaffold(
             modifier = Modifier
                 .padding(padding)
                 .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
         ) {
             if (state.running) RecordingBanner(state.level)
             if (modelDownload.running && !state.running) ModelDownloadBanner(modelDownload)
