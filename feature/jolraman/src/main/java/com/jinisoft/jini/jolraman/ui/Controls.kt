@@ -7,6 +7,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,6 +44,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -252,19 +255,29 @@ private fun BuffChip(label: String, remainingMs: Long, color: Color) {
 /**
  * 메인 퀘스트 추적 배너(시안 2·3번 왼쪽의 `! 메인 퀘스트`).
  * 목표를 채우면 `보상 받기` 가 금빛으로 켜집니다.
+ *
+ * v1.0.17 (이슈 #11-b): 화면 아래 로그 창과 겹치지 않도록 받은 [modifier] 의 높이 안에만 그리고,
+ * 높이가 모자라면 카드 안에서 잘립니다(글자가 다른 칸 위로 올라가지 않음).
  */
 @Composable
-fun QuestBanner(state: GameState, onClaim: () -> Unit) {
+fun QuestBanner(
+    state: GameState,
+    onClaim: () -> Unit,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false
+) {
     val quest = state.questLog.current
-    val compact = LocalConfiguration.current.screenWidthDp < 720
+    val narrow = LocalConfiguration.current.screenWidthDp < 720
     Column(
-        Modifier
-            .padding(top = 5.dp)
-            .width(if (compact) 212.dp else 236.dp)
+        modifier
+            .padding(top = if (compact) 3.dp else 5.dp)
+            .width(if (narrow) 212.dp else 236.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(Color(0xB3120F0B))
             .border(1.dp, Color(0x55E8C97A), RoundedCornerShape(10.dp))
-            .padding(horizontal = 8.dp, vertical = 5.dp)
+            .padding(horizontal = 8.dp, vertical = if (compact) 4.dp else 5.dp)
+            // 높이가 모자라면 카드 안에서만 스크롤됩니다(아래 로그 창과 글자가 겹치지 않음).
+            .verticalScroll(rememberScrollState())
     ) {
         Text(
             if (quest == null) "✦ 메인 퀘스트" else "! 메인 퀘스트",
@@ -454,32 +467,45 @@ private fun ToggleChip(label: String, on: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun HudBar(ratio: Float, label: String, color: Color, heightRatio: Float) {
+    // v1.0.17: `93/133` 같은 숫자가 바 아래로 밀려 잘리지 않도록(이슈 #11-c)
+    // 숫자를 넣는 바는 높이를 최소 14dp 로 잡고, 글자는 여백 없는 8sp 로 가운데에 놓습니다.
+    val labelled = label.isNotEmpty()
+    val barHeight = (if (labelled) maxOf(14f * heightRatio + 5f, 14f) else 14f * heightRatio + 5f).dp
+    val labelStyle = TextStyle(
+        fontSize = 8.sp,
+        lineHeight = 8.sp,
+        fontWeight = FontWeight.SemiBold,
+        platformStyle = PlatformTextStyle(includeFontPadding = false)
+    )
     Box(
         Modifier
             .fillMaxWidth()
-            .height((14 * heightRatio + 5).dp)
+            .height(barHeight)
             .clip(RoundedCornerShape(4.dp))
             .background(Color(0xCC1A1712))
-            .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(4.dp))
+            .border(1.dp, Color(0x44FFFFFF), RoundedCornerShape(4.dp)),
+        contentAlignment = Alignment.Center
     ) {
         Box(
             Modifier
                 .fillMaxWidth(ratio.coerceIn(0f, 1f))
-                .height((14 * heightRatio + 5).dp)
+                .height(barHeight)
                 .background(Brush.verticalGradient(listOf(color.copy(alpha = 0.98f), color.copy(alpha = 0.60f))))
         )
         // 위쪽 광택
         Box(
             Modifier
                 .fillMaxWidth(ratio.coerceIn(0f, 1f))
-                .height(((14 * heightRatio + 5) * 0.4f).dp)
+                .height(barHeight * 0.4f)
                 .background(Color(0x33FFFFFF))
         )
-        if (label.isNotEmpty()) {
+        if (labelled) {
             Text(
-                label,
+                text = label,
                 color = Color(0xFFF7F2E6),
-                fontSize = 9.sp,
+                style = labelStyle,
+                maxLines = 1,
+                softWrap = false,
                 modifier = Modifier.align(Alignment.Center)
             )
         }

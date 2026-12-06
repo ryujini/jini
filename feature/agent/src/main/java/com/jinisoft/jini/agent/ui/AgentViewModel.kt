@@ -71,6 +71,9 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(AgentUiState())
     val state: StateFlow<AgentUiState> = _state.asStateFlow()
 
+    /** v1.0.17: 권한이 없어 멈춘 START 를 설정에 다녀온 뒤 이어서 할지 기억합니다(이슈 #10). */
+    private var pendingStart = false
+
     init {
         refresh()
     }
@@ -142,6 +145,8 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
         when (val outcome = AgentController.start(agreed, permissions)) {
             StartOutcome.NeedsConsent -> _state.value = _state.value.copy(showConsent = true)
             is StartOutcome.MissingPermissions -> {
+                // v1.0.17: 스낵바만 띄우고 끝내지 않고, 권한 안내 창을 띄우고 돌아오면 이어서 켭니다(이슈 #10).
+                pendingStart = true
                 _state.value = _state.value.copy(
                     message = outcome.message,
                     permissions = permissions,
@@ -151,6 +156,7 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
             }
 
             is StartOutcome.Started -> {
+                pendingStart = false
                 store.running = true
                 store.paused = false
                 store.startedAt = System.currentTimeMillis()
@@ -160,6 +166,7 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
                     refresh()
                 }
                 _state.value = _state.value.copy(
+                    missingPermissions = emptyList(),
                     message = if (outcome.warnings.isEmpty()) "지니 에이전트를 켰습니다" else outcome.warnings.joinToString("\n")
                 )
             }
@@ -182,13 +189,36 @@ class AgentViewModel(app: Application) : AndroidViewModel(app) {
         _state.value = _state.value.copy(showConsent = false)
     }
 
-    /** 시작을 막는 권한 안내 창을 닫습니다. */
+    /**
+     * v1.0.17: 시작을 막는 권한 안내 창을 닫습니다.
+     * 사용자가 '닫기'를 골랐으므로 설정에 다녀와도 START 를 자동으로 이어서 하지 않습니다.
+     */
     fun dismissPermissionDialog() {
+        pendingStart = false
         _state.value = _state.value.copy(missingPermissions = emptyList())
+    }
+
+    /**
+     * v1.0.17: 화면이 다시 보일 때(설정 화면에서 돌아옴 포함) 불립니다(이슈 #10).
+     *
+     * START 를 눌렀다가 권한 때문에 멈춰 있었고([pendingStart]) 지금 필요한 권한이 있으면,
+     * 안내 창을 닫고 곧바로 START 를 이어서 실행합니다(다시 누를 필요 없음).
+     */
+    fun onScreenResumed() {
+        val permissions = AgentPermissionsGateway.snapshot(getApplication())
+        if (AgentController.shouldResumeStart(pendingStart, permissions)) {
+            pendingStart = false
+            _state.value = _state.value.copy(missingPermissions = emptyList(), permissions = permissions)
+            requestStart()
+        } else {
+            // 아직 권한이 없으면 안내 창은 열린 채로 권한 상태만 새로 읽습니다.
+            refresh()
+        }
     }
 
     fun requestStop() {
         val app = getApplication<Application>()
+        pendingStart = false
         runCatching { AgentService.stop(app) }
         store.markStopped()
         _state.value = _state.value.copy(

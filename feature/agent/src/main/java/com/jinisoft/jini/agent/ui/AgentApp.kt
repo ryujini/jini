@@ -58,7 +58,8 @@ fun AgentApp(viewModel: AgentViewModel) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val context = LocalContext.current
 
-    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
+    // v1.0.17: 설정 화면에서 권한을 허용하고 돌아오면 STOPPED 였던 START 를 이어서 켭니다(이슈 #10).
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.onScreenResumed() }
 
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -105,7 +106,7 @@ fun AgentApp(viewModel: AgentViewModel) {
                     },
                     onTogglePause = viewModel::togglePause,
                     onOpenUsageSettings = {
-                        runCatching { context.startActivity(AgentPermissionsGateway.usageAccessIntent()) }
+                        AgentPermissionsGateway.openUsageAccessSettings(context)
                     },
                     onOpenNotificationSettings = {
                         runCatching { context.startActivity(AgentPermissionsGateway.notificationAccessIntent()) }
@@ -143,7 +144,7 @@ fun AgentApp(viewModel: AgentViewModel) {
                     onClearAll = viewModel::askClearAll,
                     onOpenPrivacy = { viewModel.showPrivacy(true) },
                     onOpenUsageSettings = {
-                        runCatching { context.startActivity(AgentPermissionsGateway.usageAccessIntent()) }
+                        AgentPermissionsGateway.openUsageAccessSettings(context)
                     },
                     onOpenNotificationSettings = {
                         runCatching { context.startActivity(AgentPermissionsGateway.notificationAccessIntent()) }
@@ -173,10 +174,8 @@ fun AgentApp(viewModel: AgentViewModel) {
     if (state.missingPermissions.isNotEmpty()) {
         AgentPermissionDialog(
             missing = state.missingPermissions,
-            onOpenSettings = {
-                viewModel.dismissPermissionDialog()
-                runCatching { context.startActivity(AgentPermissionsGateway.usageAccessIntent()) }
-            },
+            // v1.0.17: 목록이 아니라 지니의 사용 접근 화면으로 바로 가고, 허용하고 돌아오면 START 를 이어서 켭니다.
+            onOpenSettings = { AgentPermissionsGateway.openUsageAccessSettings(context) },
             onDismiss = viewModel::dismissPermissionDialog
         )
     }

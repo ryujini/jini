@@ -31,6 +31,20 @@ class WorldTest {
     }
 
     @Test
+    fun `village portal stands on the gate landing in front of the arch`() {
+        val village = Zones.of(Zones.VILLAGE)
+        val portal = village.portals.first { it.targetZone == Zones.FIELD }
+        // 지도 그림의 아치 성문(타일 12~16) 바로 앞 계단·바닥에 놓여 있습니다.
+        assertTrue("x=${portal.x}", portal.x in 12.5..16.0)
+        assertTrue("y=${portal.y}", portal.y in 8.5..10.5)
+        assertTrue(village.walkable(portal.x, portal.y))
+        // 계단 아래(광장 쪽)에서 걸어 올라가 들어갈 수 있습니다.
+        assertTrue(village.walkable(portal.x, portal.y + 1.6))
+        // 예전처럼 성문 위 허공(19.5, 5.0)에 떠 있지 않습니다 — 그 자리는 이제 성벽입니다.
+        assertFalse(village.walkable(19.5, 5.0))
+    }
+
+    @Test
     fun `every portal leads to a walkable spot in the target zone`() {
         for (zone in Zones.all()) {
             assertTrue("${zone.id} 포탈 없음", zone.portals.isNotEmpty())

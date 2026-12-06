@@ -233,36 +233,48 @@ fun AgentConsentDialog(onAgree: () -> Unit, onDismiss: () -> Unit) {
 }
 
 /**
- * 시작을 막는 권한 안내 창(Issue #8).
+ * 시작을 막는 권한 안내 창(Issue #8, v1.0.17 보강).
  *
  * 예전에는 화면 아래 스낵바로만 알려 주었기에 "시작이 안 된다"고 느껴졌습니다.
- * 지금은 빠진 권한을 크게 보여 주고 바로 설정 화면으로 보내 줍니다.
+ * 지금은 빠진 권한을 크게 보여 주고 바로 이 앱의 '사용 접근' 설정으로 보내 줍니다.
+ * 허용하고 앱으로 돌아오면 화면이 START 를 이어서 켭니다(다시 누를 필요 없음).
  */
 @Composable
 fun AgentPermissionDialog(missing: List<String>, onOpenSettings: () -> Unit, onDismiss: () -> Unit) {
+    val needsUsage = missing.any { it.contains("사용") }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("지니 에이전트를 켜려면") },
+        title = { Text("권한 설정이 필요해요") },
         text = {
             Column {
                 Text(
-                    "아래 권한이 있어야 켤 수 있습니다.",
-                    style = MaterialTheme.typography.bodyMedium
+                    if (needsUsage) "지니 에이전트를 켜려면 '앱 사용 기록' 권한이 필요해요."
+                    else "지니 에이전트를 켜려면 아래 권한이 필요해요.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Spacer(Modifier.height(8.dp))
                 missing.forEach { item ->
                     Text("· $item", style = MaterialTheme.typography.bodyMedium)
                 }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "① [권한 설정 열기]를 누르면 지니의 '사용 접근' 설정으로 바로 갑니다.\n" +
+                        "② 목록에서 '지니'를 찾아 [허용]을 켜 주세요.\n" +
+                        "③ 뒤로 가면 앱으로 돌아오고, 이어서 자동으로 시작합니다.",
+                    style = MaterialTheme.typography.bodyMedium
+                )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    "설정에서 '지니'를 골라 사용 기록 접근을 허용해 주신 뒤 다시 켜 주세요.",
+                    "삼성·안드로이드에 직접 설치한 앱은 설정 목록에 보이지 않을 때가 있습니다. " +
+                        "그때는 [설정 › 앱 › 지니] 오른쪽 위 점 3개(⋮) → [제한된 설정 허용]을 먼저 눌러 주세요.",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         },
-        confirmButton = { TextButton(onClick = onOpenSettings) { Text("설정 열기") } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("닫기") } }
+        confirmButton = { TextButton(onClick = onOpenSettings) { Text("권한 설정 열기") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("나중에") } }
     )
 }
 

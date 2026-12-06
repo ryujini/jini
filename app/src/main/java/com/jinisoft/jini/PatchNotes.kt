@@ -52,6 +52,20 @@ object PatchNotes {
     /** 버전별 패치 항목. 새 버전을 낼 때 여기에 그 버전 항목을 더합니다. */
     val all: List<PatchNote> = listOf(
         PatchNote(
+            version = "1.0.17",
+            title = "개선사항 즉시 업로드 · 지니 에이전트 권한 안내 · 지니졸라맨 성문 포탈·글씨 겹침 수정",
+            items = listOf(
+                PatchItem("improve-upload", "패치 정보의 개선사항 [저장]을 누르면 앱을 다시 켜지 않아도 그 자리에서 GitHub 이슈로 올라갑니다"),
+                PatchItem("improve-upload-msg", "올라간 결과를 버튼 아래에 알려 주고, 연결이 안 되면 기기에 남겨 다음 실행에 다시 올립니다"),
+                PatchItem("agent-permission", "지니 에이전트 START 에서 '앱 사용 기록' 권한이 없으면 안내 창이 떠서 지니의 사용 접근 설정으로 바로 갑니다 (이슈 #10)"),
+                PatchItem("agent-permission-return", "권한을 허용하고 앱으로 돌아오면 START 를 다시 누르지 않아도 이어서 켜집니다 (이슈 #10)"),
+                PatchItem("agent-permission-tip", "삼성·안드로이드에 직접 설치한 앱의 '점 3개 → 제한된 설정 허용' 안내도 함께 보여 줍니다 (이슈 #10)"),
+                PatchItem("jolraman-gate", "지니졸라맨 마을의 푸른 포탈이 성문 위 허공에서 지도 그림의 아치 성문 앞 계단으로 옮겨졌습니다 (이슈 #11)"),
+                PatchItem("jolraman-overlap", "지니졸라맨 좌측의 메인 퀘스트 배너와 전투 로그 창이 세로로 겹쳐 글자가 겹치던 문제를 고쳤습니다 (이슈 #11)"),
+                PatchItem("jolraman-hpmp", "지니졸라맨 좌상단 HP·MP 숫자가 바 아래로 밀려 잘리던 문제를 고쳐 바 가운데에 들어갑니다 (이슈 #11)")
+            )
+        ),
+        PatchNote(
             version = "1.0.16",
             title = "지니 에이전트 신규 · 지니졸라맨 2D 전면 개편 · 글씨 겹침 수정",
             items = listOf(

@@ -62,14 +62,35 @@ object JiniCrashUploads {
         runCatching { worker.join(FATAL_WAIT_MS) }
     }
 
-    private fun uploadNow(context: Context, token: String) {
+    /**
+     * v1.0.17: 홈 › 패치 정보에서 **[저장]을 누른 그 순간** 올리는 통로.
+     *
+     * 기기에 남긴 기록 파일 이름 하나를 받아, 그 기록만 (사진까지) GitHub Issue 로 올립니다.
+     * 앱을 다시 켜야 올라가던 동작을 없애기 위해 [PatchTestStore] 가 IO 스레드에서 부릅니다.
+     * 실패하면 표시를 남기지 않으므로, 다음 실행의 [uploadPendingAsync] 가 다시 시도합니다.
+     */
+    fun uploadOneNow(context: Context, fileName: String): CrashIssueResult {
+        val token = token()
+        if (token.isEmpty()) return CrashIssueResult.failure(0, "자동 업로드 토큰 없음")
         if (!externalNetworkAllowed(context)) {
-            Log.i(TAG, "'외부 인터넷 연결 허용'이 꺼져 있어 업로드를 미룹니다")
-            return
+            return CrashIssueResult.failure(0, "'외부 인터넷 연결 허용'이 꺼져 있음")
         }
-        val store = JiniCrashLogging.store() ?: return
+        val store = JiniCrashLogging.store() ?: return CrashIssueResult.failure(0, "오류 기록 저장소 없음")
+        val entry = store.list().firstOrNull { it.fileName == fileName }
+            ?: return CrashIssueResult.failure(0, "기록을 찾지 못함")
+        val result = runCatching { uploader(context.applicationContext, token).upload(entry) }
+            .getOrElse { t ->
+                Log.w(TAG, "$fileName 즉시 업로드에 실패했습니다", t)
+                CrashIssueResult.failure(0, t.message.orEmpty())
+            }
+        Log.i(TAG, "즉시 업로드 $fileName → ${if (result.ok) "성공" else "실패(${result.status})"}")
+        return result
+    }
+
+    private fun uploader(context: Context, token: String): CrashIssueUploader {
+        val store = JiniCrashLogging.store() ?: error("오류 기록 저장소가 준비되지 않았습니다")
         val marker = CrashUploadMarker(File(context.filesDir, CrashUploadMarker.DIR_NAME))
-        val uploader = CrashIssueUploader(
+        return CrashIssueUploader(
             store = store,
             marker = marker,
             transport = GitHubIssueTransport(),
@@ -79,7 +100,18 @@ object JiniCrashUploads {
             repo = BuildConfig.CRASH_REPORT_REPO,
             attachmentUploader = GitHubContentsAttachmentUploader()
         )
-        val report = runCatching { uploader.uploadPending() }
+    }
+
+    private fun uploadNow(context: Context, token: String) {
+        if (!externalNetworkAllowed(context)) {
+            Log.i(TAG, "'외부 인터넷 연결 허용'이 꺼져 있어 업로드를 미룹니다")
+            return
+        }
+        val engine = runCatching { uploader(context.applicationContext, token) }.getOrElse { t ->
+            Log.w(TAG, "오류 기록 저장소가 준비되지 않았습니다", t)
+            return
+        }
+        val report = runCatching { engine.uploadPending() }
             .getOrElse { t ->
                 Log.w(TAG, "오류 자동 업로드에 실패했습니다", t)
                 return

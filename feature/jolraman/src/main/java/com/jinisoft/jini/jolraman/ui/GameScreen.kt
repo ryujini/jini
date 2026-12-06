@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -221,17 +222,42 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
         }
     }
 
-    val compact = LocalConfiguration.current.screenWidthDp < 720
+    val config = LocalConfiguration.current
+    val compact = config.screenWidthDp < 720
     val edge = if (compact) 8.dp else 12.dp
+    // v1.0.17 (이슈 #11-b): 좌측 위(퀘스트 배너)와 좌측 아래(로그·조이스틱)가 겹치지 않게
+    // 화면 높이에 따라 줄 수·크기를 줄이고, 위쪽 칸에 아래쪽이 쓸 높이를 빼 둡니다.
+    val logLines = when {
+        config.screenHeightDp < 400 -> 2
+        config.screenHeightDp < 560 -> 3
+        else -> 4
+    }
+    val joystickSize = if (compact) 92.dp else 112.dp
+    val logStripHeight = (12 * logLines + 10).dp
+    // 아래쪽(줍기·로그·조이스틱)이 쓰는 높이 + 여유
+    val leftBottomReserve = joystickSize + logStripHeight + 54.dp
 
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0B09))) {
         WorldView(state, game.frame, game.assets, Modifier.fillMaxSize())
 
         // ── 좌측 상단: 초상화 + Lv/HP/MP/EXP/전투력 + 메인 퀘스트 배너
-        Column(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(start = edge, top = 6.dp)) {
+        // 퀘스트 배너는 남는 높이까지만 쓰고, 남는 높이가 모자라면 그 안에서 잘립니다(로그 창과 겹치지 않음).
+        Column(
+            Modifier
+                .align(Alignment.TopStart)
+                .statusBarsPadding()
+                .padding(start = edge, top = 6.dp)
+                .fillMaxHeight()
+                .padding(bottom = leftBottomReserve)
+        ) {
             PlayerCard(state, game.assets)
             BuffStrip(state)
-            QuestBanner(state, onClaim = { game.post(GameCommand.ClaimQuest) })
+            QuestBanner(
+                state = state,
+                onClaim = { game.post(GameCommand.ClaimQuest) },
+                modifier = Modifier.weight(1f, fill = false),
+                compact = config.screenHeightDp < 480
+            )
         }
 
         // ── 우측 상단: 아데나 + 아이콘 바 + 미니맵
@@ -293,13 +319,13 @@ fun JolramanScreen(game: JolramanGameUi, onExit: () -> Unit) {
                     .background(Color(0x77000000))
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
-                LogStrip(state, lines = if (compact) 2 else 4)
+                LogStrip(state, lines = logLines)
             }
             Spacer(Modifier.height(6.dp))
             Joystick(
                 onMove = { dx, dy -> game.post(GameCommand.Move(dx.toDouble(), dy.toDouble())) },
                 onStop = { game.post(GameCommand.Stop) },
-                size = if (compact) 92.dp else 112.dp
+                size = joystickSize
             )
         }
 

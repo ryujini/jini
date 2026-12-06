@@ -73,6 +73,23 @@ object AgentPermissionsGateway {
     fun usageAccessIntent(): Intent =
         Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
+    /**
+     * 앱 사용 기록 설정을 열고, 열렸는지 돌려줍니다(v1.0.17).
+     *
+     * **이 앱 항목으로 바로 가도록** 패키지를 실어 보내고(목록 전체가 아니라 `지니` 의 사용 접근 화면),
+     * 기기가 패키지를 붙인 주소를 받아 주지 않으면 일반 사용 접근 목록으로 넘어갑니다.
+     */
+    fun openUsageAccessSettings(context: Context): Boolean {
+        val app = context.applicationContext
+        val specific = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            .setData(Uri.fromParts("package", app.packageName, null))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { app.startActivity(specific) }.isSuccess) return true
+        val general = Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        return runCatching { app.startActivity(general) }.isSuccess
+    }
+
     /** 알림 접근 설정 화면. */
     fun notificationAccessIntent(): Intent =
         Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

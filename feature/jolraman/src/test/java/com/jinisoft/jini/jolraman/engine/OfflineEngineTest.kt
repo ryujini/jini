@@ -50,7 +50,8 @@ class OfflineEngineTest {
 
     @Test
     fun `walking into the village portal moves to the field`() {
-        val engine = engine(Zones.VILLAGE, 19.5, 5.0)
+        // v1.0.17: 포탈이 성문 앞 계단(지도 그림의 아치 자리)으로 옮겨졌습니다.
+        val engine = engine(Zones.VILLAGE, 14.4, 9.4)
         engine.run(100)
         assertEquals(Zones.FIELD, engine.state.zoneId)
         assertEquals(23.5, engine.state.px, 0.6)

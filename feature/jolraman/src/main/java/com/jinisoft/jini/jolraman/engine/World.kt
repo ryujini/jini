@@ -156,8 +156,8 @@ object Zones {
             height = h,
             tiles = blank(w, h, Terrain.GRASS),
             portals = listOf(
-                // 성문 위의 푸른 마법 포탈(지도 그림의 성문 자리)
-                Portal(19.5, 5.0, 1.3, FIELD, 23.5, 4.5, "말하는 섬 필드")
+                // 지도 그림(map_town.webp)의 아치 성문 앞 계단 위 — 문 안의 푸른 마법 빛과 이어지도록 타일 12~16, y 9 부근
+                Portal(14.4, 9.4, 1.3, FIELD, 23.5, 4.5, "말하는 섬 필드")
             ),
             npcs = listOf(
                 Npc(NpcRole.TELEPORTER, "마을지기 리엔", 19.5, 15.5, "빛의 길을 열어 드리죠. 어디로 가시겠습니까?"),
@@ -175,8 +175,10 @@ object Zones {
         fillRect(zone, w - 2, 0, w - 1, h - 1, Terrain.TREE)
         // 중앙 광장(돌바닥)
         fillRect(zone, 9, 11, 34, 28, Terrain.PATH)
-        // 성문에서 광장으로 내려오는 길
-        fillRect(zone, 18, 2, 20, 12, Terrain.PATH)
+        // 성벽(지도 그림의 아치 성문 위쪽) — 성문 길만 열어 둡니다.
+        fillRect(zone, 12, 2, 26, 7, Terrain.WALL)
+        // 지도 그림의 아치 성문(타일 12~16)에서 광장으로 내려오는 계단 길
+        fillRect(zone, 12, 8, 16, 12, Terrain.PATH)
         // 집 다섯 채(지도 그림의 파란 지붕 건물 자리)
         fillRect(zone, 4, 4, 10, 10, Terrain.HOUSE)
         fillRect(zone, 27, 3, 35, 10, Terrain.HOUSE)
@@ -210,7 +212,7 @@ object Zones {
             height = h,
             tiles = blank(w, h, Terrain.GRASS),
             portals = listOf(
-                Portal(23.5, 2.0, 1.2, VILLAGE, 19.5, 8.0, "말하는 섬 마을"),
+                Portal(23.5, 2.0, 1.2, VILLAGE, 14.5, 13.0, "말하는 섬 마을"),
                 Portal(24.5, 41.5, 1.4, DUNGEON, 19.5, 4.5, "글루디오 던전"),
                 // 고레벨 사냥터로 가는 길: 동쪽 숲 너머 용의 계곡
                 Portal(41.5, 3.5, 1.3, DRAGON_VALLEY, 5.5, 38.5, "용의 계곡")

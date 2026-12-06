@@ -46,6 +46,15 @@ data class StopOutcome(
  */
 object AgentController {
 
+    /**
+     * v1.0.17: 권한 설정 화면에 다녀온 뒤 START 를 이어서 할지(이슈 #10).
+     *
+     * START 를 눌렀다가 권한이 없어 멈춘 적이 있고([pendingStart]), 지금은 켜는 데
+     * 필요한 권한이 모두 있으면 화면으로 돌아오는 순간 그대로 켜 줍니다(다시 누를 필요 없음).
+     */
+    fun shouldResumeStart(pendingStart: Boolean, permissions: AgentPermissions): Boolean =
+        pendingStart && permissions.canStart
+
     fun start(
         consentAgreed: Boolean,
         permissions: AgentPermissions

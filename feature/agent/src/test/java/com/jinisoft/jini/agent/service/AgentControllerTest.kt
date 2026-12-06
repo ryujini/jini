@@ -94,4 +94,32 @@ class AgentControllerTest {
         assertEquals(AgentStatus.RUNNING, AgentController.resumeAction(true, false))
         assertEquals(AgentStatus.PAUSED, AgentController.resumeAction(true, true))
     }
+
+    // v1.0.17 (이슈 #10): 권한 설정에 다녀온 뒤 START 를 이어서 할지.
+    @Test
+    fun `권한을 허용하고 돌아오면 STOPPED 였던 START 를 이어서 한다`() {
+        assertTrue(AgentController.shouldResumeStart(pendingStart = true, permissions = allGranted))
+    }
+
+    @Test
+    fun `START 를 누른 적이 없으면 돌아와도 저절로 켜지 않는다`() {
+        assertTrue(!AgentController.shouldResumeStart(pendingStart = false, permissions = allGranted))
+    }
+
+    @Test
+    fun `아직 사용 기록 권한이 없으면 돌아와도 켜지 않는다`() {
+        assertTrue(
+            !AgentController.shouldResumeStart(
+                pendingStart = true,
+                permissions = allGranted.copy(usageAccess = false)
+            )
+        )
+        // 알림 표시 권한은 없어도 시작을 막지 않습니다(Issue #8) — 돌아오면 그대로 켜집니다.
+        assertTrue(
+            AgentController.shouldResumeStart(
+                pendingStart = true,
+                permissions = allGranted.copy(postNotifications = false)
+            )
+        )
+    }
 }

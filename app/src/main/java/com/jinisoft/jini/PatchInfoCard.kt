@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.jinisoft.jini.core.crashlog.JiniCrashUploads
 import com.jinisoft.jini.core.ui.JiniCard
 import com.jinisoft.jini.core.ui.JiniPill
 import com.jinisoft.jini.core.ui.PillTone
@@ -83,6 +84,9 @@ fun PatchInfoCard(
     // v1.0.16 (이슈 #5): 개선사항에 붙이는 사진(최대 3장).
     var photos by remember { mutableStateOf<List<PickedPhoto>>(emptyList()) }
     var pickingPhoto by remember { mutableStateOf(false) }
+    // v1.0.17: [저장]을 누른 뒤 GitHub 업로드 상태를 버튼 옆에 보여 줍니다.
+    var uploadNote by remember { mutableStateOf<String?>(null) }
+    var uploading by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     // 갤러리·사진 선택은 권한 없이 열립니다(Android 17 까지 그대로 동작하는 방식).
@@ -267,9 +271,13 @@ fun PatchInfoCard(
                     onClick = {
                         if (improvement.isBlank()) {
                             Toast.makeText(context, "적을 내용이 없습니다", Toast.LENGTH_SHORT).show()
+                        } else if (uploading) {
+                            Toast.makeText(context, "앞서 적은 개선사항을 올리는 중입니다", Toast.LENGTH_SHORT).show()
                         } else {
+                            val text = improvement
                             val attached = photos.map { it.file }
-                            val file = store.addImprovement(improvement, attached)
+                            // v1.0.17: 기기에 먼저 남기고, 그 기록을 곧바로(IO 코루틴) GitHub 이슈로 올립니다.
+                            val file = store.addImprovement(text, attached)
                             saved = store.improvements()
                             improvement = ""
                             photos = emptyList()
@@ -280,8 +288,30 @@ fun PatchInfoCard(
                                 "개선사항을 저장했습니다 · $where$photoText · Download/Jini",
                                 Toast.LENGTH_LONG
                             ).show()
+                            when {
+                                file == null -> uploadNote = "기기에 남기지 못해 GitHub 으로도 올리지 못했습니다"
+                                !JiniCrashUploads.enabled() ->
+                                    uploadNote = "기기에 저장했습니다 · 이 빌드는 자동 업로드가 꺼져 있습니다"
+
+                                else -> {
+                                    uploading = true
+                                    uploadNote = "GitHub 이슈로 올리는 중…"
+                                    scope.launch {
+                                        val result = withContext(Dispatchers.IO) {
+                                            JiniCrashUploads.uploadOneNow(context, file)
+                                        }
+                                        uploading = false
+                                        uploadNote = if (result.ok) {
+                                            "GitHub 이슈로 바로 올렸어요"
+                                        } else {
+                                            "기기에 저장했고 다음 실행 시 다시 올립니다"
+                                        }
+                                    }
+                                }
+                            }
                         }
                     },
+                    enabled = !uploading,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
@@ -295,6 +325,18 @@ fun PatchInfoCard(
                         Text("오류 로그 열기", maxLines = 1, softWrap = false)
                     }
                 }
+            }
+
+            // v1.0.17: [저장] 직후의 GitHub 업로드 결과(성공/다음 실행 재시도).
+            val uploadText = uploadNote
+            if (uploadText != null) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = uploadText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (uploadText.startsWith("GitHub 이슈로 바로")) MaterialTheme.colorScheme.primary
+                    else MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             if (saved.isNotEmpty()) {
